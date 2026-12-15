@@ -1,0 +1,229 @@
+import { getAuthHeaders } from './firebase';
+import type {
+  AIApiErrorPayload,
+  AIErrorCode,
+  AIHealthStatus,
+  AIQuotaInfo,
+  EditDesignRequest,
+  EditDesignResponse,
+  GenerateDesignRequest,
+  GenerateDesignResponse,
+  QualityCheckRequest,
+  QualityCheckResponse,
+  SmartResizeRequest,
+  SmartResizeResponse,
+} from '../types/ai';
+import type { AdminMetricsResponse, BillingCycle, CurrencyCode, PaidPlanId } from '../types/saas';
+
+export class AIClientError extends Error {
+  code: AIErrorCode;
+  retryable: boolean;
+  status: number;
+  quota?: AIQuotaInfo;
+
+  constructor(payload: AIApiErrorPayload, status: number) {
+    super(payload.error);
+    this.name = 'AIClientError';
+    this.code = payload.code;
+    this.retryable = payload.retryable;
+    this.status = status;
+    this.quota = payload.quota;
+  }
+}
+
+async function postAI<TReq, TRes>(endpoint: string, body: TReq): Promise<TRes> {
+  const sendWithHeaders = async (headers: Record<string, string>): Promise<Response> => {
+    try {
+      return await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new AIClientError(
+        {
+          code: 'NETWORK_ERROR',
+          error: 'Unable to reach the PIXORA STUDIO AI server. Check your connection and retry.',
+          retryable: true,
+        },
+        0
+      );
+    }
+  };
+
+  const initialHeaders = await getAuthHeaders();
+  let response = await sendWithHeaders(initialHeaders);
+
+  // If a signed-in user's ID token expired right before the call, refresh once and retry
+  if (response.status === 401 && initialHeaders.Authorization) {
+    const refreshedHeaders = await getAuthHeaders({ forceRefresh: true });
+    if (refreshedHeaders.Authorization && refreshedHeaders.Authorization !== initialHeaders.Authorization) {
+      response = await sendWithHeaders(refreshedHeaders);
+    }
+  }
+
+  let json: unknown = null;
+  try {
+    json = await response.json();
+  } catch {
+    // Non-JSON response
+  }
+
+  if (!response.ok) {
+    const errObj = json as Partial<AIApiErrorPayload> | null;
+    throw new AIClientError(
+      {
+        code: errObj?.code ?? 'UPSTREAM_ERROR',
+        error:
+          errObj?.error ||
+          `AI request failed with status ${response.status}. Please try again.`,
+        retryable: errObj?.retryable ?? response.status >= 500,
+        model: errObj?.model,
+        quota: errObj?.quota,
+      },
+      response.status
+    );
+  }
+
+  return json as TRes;
+}
+
+export async function fetchAIHealth(): Promise<AIHealthStatus & { gatewayConfigured?: boolean }> {
+  try {
+    const response = await fetch('/api/ai/health');
+    if (!response.ok) {
+      return { configured: false, model: 'gemini-4-hydrogen', provider: 'Google Gemini' };
+    }
+    return (await response.json()) as AIHealthStatus & { gatewayConfigured?: boolean };
+  } catch {
+    return { configured: false, model: 'gemini-4-hydrogen', provider: 'Google Gemini' };
+  }
+}
+
+export function requestGenerateDesign(
+  payload: GenerateDesignRequest
+): Promise<GenerateDesignResponse> {
+  return postAI<GenerateDesignRequest, GenerateDesignResponse>(
+    '/api/ai/generate-design',
+    payload
+  );
+}
+
+export function requestEditDesign(payload: EditDesignRequest): Promise<EditDesignResponse> {
+  return postAI<EditDesignRequest, EditDesignResponse>('/api/ai/edit-design', payload);
+}
+
+export function requestQualityCheck(
+  payload: QualityCheckRequest
+): Promise<QualityCheckResponse> {
+  return postAI<QualityCheckRequest, QualityCheckResponse>('/api/ai/check-quality', payload);
+}
+
+export function requestSmartResize(
+  payload: SmartResizeRequest
+): Promise<SmartResizeResponse> {
+  return postAI<SmartResizeRequest, SmartResizeResponse>('/api/ai/smart-resize', payload);
+}
+
+export async function requestBillingCheckoutIntent(params: {
+  plan: PaidPlanId;
+  billingCycle: Exclude<BillingCycle, 'none'>;
+  currency: CurrencyCode;
+}): Promise<{ ok: boolean; status: number; code: string; message: string }> {
+  const authHeaders = await getAuthHeaders();
+  const res = await fetch('/api/billing/checkout-intent', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify(params),
+  });
+  const data = (await res.json().catch(() => ({}))) as { code?: string; error?: string };
+  return {
+    ok: res.ok,
+    status: res.status,
+    code: data.code || 'PAYMENT_GATEWAY_DISABLED',
+    message:
+      data.error ||
+      'Live billing is disabled until an authorized payment gateway is configured.',
+  };
+}
+
+export interface AccountDeletionResponse {
+  ok: boolean;
+  partialFailure: boolean;
+  firestoreCleanupComplete: boolean;
+  authDeleted: boolean;
+  code: string;
+  message: string;
+  steps?: Array<{ step: string; ok: boolean; deletedCount: number; error?: string }>;
+}
+
+export async function requestAccountDeletion(): Promise<AccountDeletionResponse> {
+  const authHeaders = await getAuthHeaders({ forceRefresh: true });
+  if (!authHeaders.Authorization) {
+    return {
+      ok: false,
+      partialFailure: false,
+      firestoreCleanupComplete: false,
+      authDeleted: false,
+      code: 'AUTH_REQUIRED',
+      message: 'Please sign in again before requesting account deletion.',
+    };
+  }
+
+  try {
+    const res = await fetch('/api/account/delete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({ confirm: 'DELETE' }),
+    });
+    const data = (await res.json().catch(() => ({}))) as Partial<AccountDeletionResponse> & {
+      error?: string;
+    };
+    return {
+      ok: Boolean(res.ok && data.ok),
+      partialFailure: Boolean(data.partialFailure),
+      firestoreCleanupComplete: Boolean(data.firestoreCleanupComplete),
+      authDeleted: Boolean(data.authDeleted),
+      code: data.code || (res.ok ? 'ACCOUNT_DELETED' : 'DELETE_FAILED'),
+      message:
+        data.message ||
+        data.error ||
+        `Account deletion request failed with status ${res.status}.`,
+      steps: Array.isArray(data.steps) ? data.steps : undefined,
+    };
+  } catch {
+    return {
+      ok: false,
+      partialFailure: false,
+      firestoreCleanupComplete: false,
+      authDeleted: false,
+      code: 'NETWORK_ERROR',
+      message: 'Unable to reach the PIXORA STUDIO server to complete account deletion.',
+    };
+  }
+}
+
+export async function fetchAdminMetrics(): Promise<AdminMetricsResponse> {
+  const authHeaders = await getAuthHeaders();
+  const res = await fetch('/api/admin/metrics', {
+    method: 'GET',
+    headers: authHeaders,
+  });
+  const data = (await res.json().catch(() => ({}))) as Partial<AdminMetricsResponse> & {
+    error?: string;
+    code?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to load admin metrics (${res.status}).`);
+  }
+  return data as AdminMetricsResponse;
+}

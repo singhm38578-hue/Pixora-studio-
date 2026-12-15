@@ -1,0 +1,405 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // GLOBAL DEFAULT DENY (Fail-Closed Security Posture)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // AUTHENTICATION & ACCESS HELPERS
+    // ===============================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // Admin authorization via signed Firebase Auth custom claims only.
+    // Set server-side with Firebase Admin SDK: setCustomUserClaims(uid, { admin: true })
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'admin'
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(val) {
+      return val is string && val.size() >= 1 && val.size() <= 128 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 3 && val.size() <= 254 && val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidReferralCodeStr(val) {
+      return val is string && val.size() >= 6 && val.size() <= 12 && val.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidPeriodStr(val) {
+      return val is string && val.size() == 7 && val.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
+    function unchangedOptionalField(field) {
+      return (!(field in incoming()) && !(field in existing())) ||
+        ((field in incoming()) && (field in existing()) && incoming()[field] == existing()[field]);
+    }
+
+    // ===============================================================
+    // ENTITY VALIDATORS (Aligned 1:1 with firebase-blueprint.json)
+    // ===============================================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'plan', 'billingCycle',
+          'subscriptionStatus', 'referralCode', 'currency', 'language',
+          'timezone', 'onboardingCompleted', 'aiMonthlyUsed', 'aiMonthlyPeriod',
+          'aiTotalUsed', 'aiTotalTokens', 'exportsCount', 'lastActiveAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'role', 'plan', 'billingCycle',
+          'subscriptionStatus', 'subscriptionRenewsAt', 'referralCode', 'referredByUid',
+          'currency', 'language', 'timezone', 'onboardingCompleted', 'aiMonthlyUsed',
+          'aiMonthlyPeriod', 'aiTotalUsed', 'aiTotalTokens', 'exportsCount',
+          'lastActiveAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isValidEmail(data.email) &&
+        isValidString(data.displayName, 1, 100) &&
+        (!('photoURL' in data) || isValidString(data.photoURL, 0, 500)) &&
+        data.role in ['user', 'admin'] &&
+        data.plan in ['free', 'premium', 'pro'] &&
+        data.billingCycle in ['none', 'monthly', 'yearly'] &&
+        data.subscriptionStatus in ['active_free', 'active_premium', 'active_pro', 'cancel_scheduled', 'canceled', 'expired', 'pending_gateway'] &&
+        (!('subscriptionRenewsAt' in data) || isValidString(data.subscriptionRenewsAt, 0, 40)) &&
+        isValidReferralCodeStr(data.referralCode) &&
+        (!('referredByUid' in data) || (isValidId(data.referredByUid) && data.referredByUid != userId)) &&
+        data.currency in ['INR', 'USD', 'EUR', 'GBP'] &&
+        data.language in ['en-US', 'en-GB', 'hi-IN', 'es-ES', 'fr-FR'] &&
+        isValidString(data.timezone, 1, 64) &&
+        data.onboardingCompleted is bool &&
+        data.aiMonthlyUsed is int && data.aiMonthlyUsed >= 0 && data.aiMonthlyUsed <= 100000 &&
+        isValidPeriodStr(data.aiMonthlyPeriod) &&
+        data.aiTotalUsed is int && data.aiTotalUsed >= 0 && data.aiTotalUsed <= 10000000 &&
+        data.aiTotalTokens is int && data.aiTotalTokens >= 0 && data.aiTotalTokens <= 1000000000 &&
+        data.exportsCount is int && data.exportsCount >= 0 && data.exportsCount <= 10000000 &&
+        data.lastActiveAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProject(data, userId, projectId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'title', 'formatId', 'formatLabel', 'width', 'height',
+          'aspectRatio', 'backdropColor', 'favorite', 'hasCanvasData',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'formatId', 'formatLabel', 'width', 'height',
+          'aspectRatio', 'backdropColor', 'favorite', 'hasCanvasData',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == projectId &&
+        isValidId(data.id) &&
+        data.ownerId == userId &&
+        isValidId(data.ownerId) &&
+        isValidString(data.title, 1, 140) &&
+        isValidString(data.formatId, 1, 40) &&
+        isValidString(data.formatLabel, 1, 60) &&
+        data.width is int && data.width >= 50 && data.width <= 12000 &&
+        data.height is int && data.height >= 50 && data.height <= 12000 &&
+        isValidString(data.aspectRatio, 1, 20) &&
+        isValidString(data.backdropColor, 1, 24) &&
+        data.favorite is bool &&
+        data.hasCanvasData is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCode(data, code) {
+      return data.keys().hasAll(['code', 'ownerUid', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'ownerUid', 'active', 'createdAt']) &&
+        data.code == code &&
+        isValidReferralCodeStr(data.code) &&
+        isValidId(data.ownerUid) &&
+        data.active is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReferralRecord(data, referralId) {
+      return data.keys().hasAll(['referredUid', 'referrerUid', 'referralCode', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['referredUid', 'referrerUid', 'referralCode', 'status', 'createdAt']) &&
+        data.referredUid == referralId &&
+        isValidId(data.referredUid) &&
+        isValidId(data.referrerUid) &&
+        isValidReferralCodeStr(data.referralCode) &&
+        data.status == 'registered' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll([
+          'uid', 'category', 'rating', 'title', 'message',
+          'pageContext', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'category', 'rating', 'title', 'message',
+          'pageContext', 'status', 'createdAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.category in ['rating', 'bug', 'feature_request', 'suggestion'] &&
+        data.rating is int && data.rating >= 0 && data.rating <= 5 &&
+        isValidString(data.title, 1, 140) &&
+        isValidString(data.message, 1, 2000) &&
+        isValidString(data.pageContext, 1, 60) &&
+        data.status in ['open', 'reviewed', 'planned', 'resolved'] &&
+        data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // COLLECTION: /users/{userId}
+    // ===============================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // New users can create their own Free profile with zeroed counters only.
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().role == 'user' &&
+        incoming().plan == 'free' &&
+        incoming().billingCycle == 'none' &&
+        incoming().subscriptionStatus == 'active_free' &&
+        !('subscriptionRenewsAt' in incoming()) &&
+        incoming().aiMonthlyUsed == 0 &&
+        incoming().aiTotalUsed == 0 &&
+        incoming().aiTotalTokens == 0 &&
+        incoming().exportsCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastActiveAt == request.time;
+
+      // Owners may update ONLY safe profile preference fields.
+      // Role, plan, billing, subscription, referral, and all AI/export usage
+      // counters are immutable from clients and updated only via backend Admin SDK.
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'currency', 'language', 'timezone',
+          'onboardingCompleted', 'lastActiveAt', 'updatedAt'
+        ]) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().role == existing().role &&
+        incoming().plan == existing().plan &&
+        incoming().billingCycle == existing().billingCycle &&
+        incoming().subscriptionStatus == existing().subscriptionStatus &&
+        unchangedOptionalField('subscriptionRenewsAt') &&
+        incoming().referralCode == existing().referralCode &&
+        unchangedOptionalField('referredByUid') &&
+        incoming().aiMonthlyUsed == existing().aiMonthlyUsed &&
+        incoming().aiMonthlyPeriod == existing().aiMonthlyPeriod &&
+        incoming().aiTotalUsed == existing().aiTotalUsed &&
+        incoming().aiTotalTokens == existing().aiTotalTokens &&
+        incoming().exportsCount == existing().exportsCount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().lastActiveAt == existing().lastActiveAt || incoming().lastActiveAt == request.time);
+
+      // Client-side deletion of user profiles is strictly denied to prevent
+      // delete-and-recreate quota reset abuse. Account deletion must go through
+      // the authenticated backend POST /api/account/delete (Firebase Admin SDK).
+      allow delete: if false;
+
+      // =============================================================
+      // SUBCOLLECTION: /users/{userId}/projects/{projectId}
+      // =============================================================
+      match /projects/{projectId} {
+        allow get: if isValidId(userId) && isValidId(projectId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(projectId) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidUserProject(incoming(), userId, projectId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(projectId) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidUserProject(incoming(), userId, projectId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title', 'formatId', 'formatLabel', 'width', 'height',
+            'aspectRatio', 'backdropColor', 'favorite', 'hasCanvasData', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+      }
+
+      // =============================================================
+      // SUBCOLLECTION: /users/{userId}/billingHistory/{entryId}
+      // Strictly backend-managed (Firebase Admin SDK only).
+      // All client-side creates, updates, and deletes are denied.
+      // =============================================================
+      match /billingHistory/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create, update, delete: if false;
+      }
+    }
+
+    // ===============================================================
+    // COLLECTION: /referralCodes/{code} (PII-Free Single-Doc Lookup)
+    // ===============================================================
+    match /referralCodes/{code} {
+      allow get: if isValidReferralCodeStr(code) && isVerifiedUser();
+      allow list: if isAdmin();
+
+      allow create: if isValidReferralCodeStr(code) &&
+        isVerifiedUser() &&
+        isValidReferralCode(incoming(), code) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().active == true &&
+        incoming().createdAt == request.time &&
+        !exists(/databases/$(database)/documents/referralCodes/$(code));
+
+      allow update: if isValidReferralCodeStr(code) &&
+        isAdmin() &&
+        isValidReferralCode(incoming(), code) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']);
+
+      // Account cleanup removes referralCodes via backend Admin SDK.
+      allow delete: if isValidReferralCodeStr(code) && isAdmin();
+    }
+
+    // ===============================================================
+    // COLLECTION: /referrals/{referralId} (Anti-Self-Referral Ledger)
+    // ===============================================================
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId) && isVerifiedUser() && (
+        (resource == null && referralId == request.auth.uid) ||
+        (resource != null && (
+          resource.data.referredUid == request.auth.uid ||
+          resource.data.referrerUid == request.auth.uid
+        )) ||
+        isAdmin()
+      );
+
+      allow list: if isVerifiedUser() && (
+        resource.data.referrerUid == request.auth.uid ||
+        resource.data.referredUid == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isValidId(referralId) &&
+        isVerifiedUser() &&
+        referralId == request.auth.uid &&
+        isValidReferralRecord(incoming(), referralId) &&
+        incoming().referredUid == request.auth.uid &&
+        incoming().referrerUid != request.auth.uid &&
+        incoming().createdAt == request.time &&
+        !exists(/databases/$(database)/documents/referrals/$(referralId)) &&
+        exists(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)) &&
+        get(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)).data.active == true &&
+        get(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)).data.ownerUid == incoming().referrerUid;
+
+      allow update: if false;
+      // Immutable from clients to prevent referral reset/re-claim; backend Admin SDK cleans up on account deletion.
+      allow delete: if isValidId(referralId) && isAdmin();
+    }
+
+    // ===============================================================
+    // COLLECTION: /usageLogs/{logId}
+    // Authoritative AI usage, token counts, costs, and activity logs.
+    // Written exclusively by trusted backend via Firebase Admin SDK.
+    // All client-side creates, updates, and deletes are denied.
+    // ===============================================================
+    match /usageLogs/{logId} {
+      allow get: if isValidId(logId) && isVerifiedUser() && (
+        resource.data.uid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.uid == request.auth.uid || isAdmin()
+      );
+      allow create, update, delete: if false;
+    }
+
+    // ===============================================================
+    // COLLECTION: /feedback/{feedbackId}
+    // ===============================================================
+    match /feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isVerifiedUser() && (
+        resource.data.uid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.uid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isValidId(feedbackId) &&
+        isValidFeedback(incoming()) &&
+        isVerifiedUser() &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time;
+
+      allow update: if isValidId(feedbackId) &&
+        isAdmin() &&
+        isValidFeedback(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().category == existing().category &&
+        incoming().rating == existing().rating &&
+        incoming().title == existing().title &&
+        incoming().message == existing().message &&
+        incoming().pageContext == existing().pageContext &&
+        incoming().createdAt == existing().createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+
+      allow delete: if isValidId(feedbackId) && isVerifiedUser() && (
+        existing().uid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // ===============================================================
+    // COLLECTION: /admins/{adminUid} (Server/Admin SDK Managed Only)
+    // ===============================================================
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}

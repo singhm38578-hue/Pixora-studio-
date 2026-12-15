@@ -1,0 +1,6 @@
+{
+  "name": "PIXORA STUDIO",
+  "description": "Simple to Use. Powerful to Create. A minimal creative workspace for content creators, businesses, and designers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

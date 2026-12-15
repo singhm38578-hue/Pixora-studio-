@@ -1,0 +1,117 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* PIXORA STUDIO — Phase 1 Design Tokens */
+:root {
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --surface-canvas: #fafafb;
+  --surface-primary: #ffffff;
+  --surface-subtle: #f4f4f6;
+  --surface-hover: #efeff2;
+
+  --border-hairline: #e4e4e8;
+  --border-strong: #d4d4dc;
+
+  --ink-primary: #18181b;
+  --ink-secondary: #52525b;
+  --ink-muted: #71717a;
+
+  --accent-primary: #6d28d9;
+  --accent-hover: #5b21b6;
+  --accent-soft: #f5f3ff;
+  --accent-border: #ddd6fe;
+  --accent-ink: #5b21b6;
+
+  --ease-studio: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark {
+  --surface-canvas: #0d0d11;
+  --surface-primary: #15151b;
+  --surface-subtle: #1c1c24;
+  --surface-hover: #24242f;
+
+  --border-hairline: #272732;
+  --border-strong: #363645;
+
+  --ink-primary: #f4f4f5;
+  --ink-secondary: #b4b4c0;
+  --ink-muted: #8a8a98;
+
+  --accent-primary: #7c3aed;
+  --accent-hover: #8b5cf6;
+  --accent-soft: rgba(124, 58, 237, 0.14);
+  --accent-border: rgba(139, 92, 246, 0.32);
+  --accent-ink: #c4b5fd;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
+    scroll-behavior: smooth;
+  }
+
+  .dark body {
+    letter-spacing: 0.01em;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.transition-studio {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ease-studio);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
