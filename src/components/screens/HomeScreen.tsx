@@ -11,29 +11,46 @@ import {
   Sparkles,
   Stamp,
   SwatchBook,
+  Wand2,
 } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
+import {
+  POPULAR_HOME_CATEGORIES,
+  STARTER_TEMPLATES,
+} from '../../data/starterTemplates';
 import { useI18n } from '../../lib/i18n/translations';
 import { formatDateTimeInTimezone } from '../../lib/saas/plans';
 import { TemplateDiscoverySection } from '../templates/TemplateDiscoverySection';
-import { ProjectThumbnail } from '../ui/TemplateArtboard';
-import type { LibraryFilterTab } from '../../types/workspace';
+import { ProjectThumbnail, TemplateArtboard } from '../ui/TemplateArtboard';
+import type { LibraryFilterTab, StarterTemplate } from '../../types/workspace';
 
 export function HomeScreen() {
   const {
     navigate,
     openCreateWithMode,
+    openCreateWithAIMode,
+    openTemplatesWithCategory,
     openLibraryWithTab,
     projects,
+    createProject,
     openProjectInEditor,
+    recordTemplateUsage,
     libraryAssets,
     settings,
   } = useWorkspace();
-  const { t } = useI18n();
+  const { t, isHindi } = useI18n();
 
   const recentProjects = [...projects]
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-    .slice(0, 4);
+    .slice(0, 6);
+
+  const featuredShowcase = STARTER_TEMPLATES.filter((tpl) =>
+    [
+      'tpl-clothing-festive-sale',
+      'tpl-food-chai-samosa',
+      'tpl-product-botanical-serum',
+    ].includes(tpl.id)
+  );
 
   const libraryShortcuts: Array<{
     id: LibraryFilterTab;
@@ -73,66 +90,261 @@ export function HomeScreen() {
     },
   ];
 
-  const scrollToTemplates = () => {
-    const el = document.getElementById('featured-templates');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else {
-      navigate('templates');
+  const handleUseFeaturedTemplate = (template: StarterTemplate) => {
+    const created = createProject({
+      title: template.title,
+      formatId: template.formatId,
+      formatLabel: template.formatLabel,
+      width: template.width,
+      height: template.height,
+      aspectRatio: template.aspectRatio,
+      backdropColor: template.backgroundColor,
+      templateId: template.id,
+    });
+    if (created) {
+      recordTemplateUsage(template.id);
+      openProjectInEditor(created.id);
     }
   };
 
   return (
     <div className="space-y-12">
-      {/* A. Hero Section — Clear PIXORA STUDIO Branding & Focal Anchor */}
+      {/* 1. Hero Section — Clear PIXORA STUDIO Positioning + Start Creating CTA + Key Navigation */}
       <section
         aria-labelledby="hero-heading"
-        className="flex flex-col justify-between gap-6 border-b border-[#E4E4E8] pb-8 lg:flex-row lg:items-end dark:border-[#272732]"
+        className="grid grid-cols-1 gap-8 border-b border-[#E4E4E8] pb-10 lg:grid-cols-12 lg:items-center dark:border-[#272732]"
       >
-        <div className="max-w-2xl">
+        <div className="lg:col-span-7">
           <p className="text-xs font-medium text-[#6D28D9] dark:text-[#A78BFA]">
             {t.hero.eyebrow}
           </p>
           <h1
             id="hero-heading"
-            className="mt-2 font-display text-3xl font-semibold tracking-tight text-balance text-[#18181B] sm:text-4xl dark:text-[#F4F4F5]"
+            className="mt-2.5 font-display text-3xl font-semibold tracking-tight text-balance text-[#18181B] sm:text-4xl lg:text-[42px] lg:leading-[1.12] dark:text-[#F4F4F5]"
           >
             {t.hero.headline}
           </h1>
-          <p className="mt-3 text-sm leading-relaxed text-[#52525B] sm:text-base dark:text-[#B4B4C0]">
+          <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#52525B] sm:text-base dark:text-[#B4B4C0]">
             {t.hero.subtitle}
           </p>
+
+          <div className="mt-6 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => openCreateWithMode('blank')}
+              className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#6D28D9] px-5 text-sm font-medium text-white transition-studio hover:bg-[#5B21B6] whitespace-nowrap shrink-0 dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
+            >
+              <Plus className="h-4 w-4" />
+              {t.hero.primaryCta}
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreateWithAIMode('layout')}
+              className="inline-flex h-11 items-center gap-2 rounded-lg border border-[#6D28D9]/35 bg-[#F5F3FF] px-4 text-sm font-medium text-[#5B21B6] transition-studio hover:bg-[#EDE9FE] whitespace-nowrap shrink-0 dark:border-[#8B5CF6]/40 dark:bg-[#7C3AED]/15 dark:text-[#DDD6FE] dark:hover:bg-[#7C3AED]/25"
+            >
+              <Sparkles className="h-4 w-4" />
+              {t.hero.aiQuickLink}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('templates')}
+              className="inline-flex h-11 items-center gap-2 rounded-lg border border-[#E4E4E8] bg-white px-4 text-sm font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] whitespace-nowrap shrink-0 dark:border-[#272732] dark:bg-[#15151B] dark:text-[#F4F4F5] dark:hover:bg-[#1C1C24]"
+            >
+              <LayoutTemplate className="h-4 w-4" />
+              {t.hero.secondaryCta}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('projects')}
+              className="inline-flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-[#52525B] transition-studio hover:bg-[#F4F4F6] hover:text-[#18181B] whitespace-nowrap shrink-0 dark:text-[#B4B4C0] dark:hover:bg-[#1C1C24] dark:hover:text-[#F4F4F5]"
+            >
+              <FolderOpen className="h-4 w-4" />
+              {t.nav.projects}
+              {projects.length > 0 ? ` (${projects.length})` : ''}
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => navigate('create')}
-            className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#6D28D9] px-5 text-sm font-medium text-white transition-studio hover:bg-[#5B21B6] whitespace-nowrap shrink-0 dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
-          >
-            <Plus className="h-4 w-4" />
-            {t.hero.primaryCta}
-          </button>
-          <button
-            type="button"
-            onClick={scrollToTemplates}
-            className="inline-flex h-11 items-center gap-2 rounded-lg border border-[#E4E4E8] bg-white px-4 text-sm font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] whitespace-nowrap shrink-0 dark:border-[#272732] dark:bg-[#15151B] dark:text-[#F4F4F5] dark:hover:bg-[#1C1C24]"
-          >
-            <LayoutTemplate className="h-4 w-4" />
-            {t.hero.secondaryCta}
-          </button>
+        {/* Hero Visual Preview Strip — Real Clickable Starter Templates */}
+        <div className="min-w-0 lg:col-span-5">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            {featuredShowcase.map((template) => (
+              <button
+                key={template.id}
+                type="button"
+                onClick={() => handleUseFeaturedTemplate(template)}
+                aria-label={`Open ${template.title} in editor`}
+                className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#E4E4E8] bg-white text-left transition-studio hover:border-[#6D28D9]/50 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/55"
+              >
+                <div className="aspect-[4/5] w-full overflow-hidden bg-[#F4F4F6] dark:bg-[#1C1C24]">
+                  <TemplateArtboard
+                    template={template}
+                    compact
+                    fillContainer
+                    className="h-full w-full transition-transform duration-200 group-hover:scale-[1.03]"
+                  />
+                </div>
+                <div className="min-w-0 p-2">
+                  <p className="truncate font-display text-[11px] font-semibold text-[#18181B] group-hover:text-[#6D28D9] dark:text-[#F4F4F5] dark:group-hover:text-[#C4B5FD]">
+                    {template.title}
+                  </p>
+                  <p className="mt-0.5 truncate text-[10px] text-[#71717A] dark:text-[#8A8A98]">
+                    {template.formatLabel}
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* B & C. Featured Templates & Template Discovery — Immediately Visible on Home Page */}
+      {/* 2. Popular Design Categories */}
+      <section aria-labelledby="popular-categories-heading">
+        <div className="mb-4 flex items-end justify-between gap-4">
+          <div>
+            <h2
+              id="popular-categories-heading"
+              className="font-display text-lg font-semibold tracking-tight text-[#18181B] sm:text-xl dark:text-[#F4F4F5]"
+            >
+              Popular Design Categories
+            </h2>
+            <p className="mt-0.5 text-xs text-[#52525B] sm:text-sm dark:text-[#B4B4C0]">
+              Jump directly into ready-to-edit layouts sized for social media, print, and campaigns.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openTemplatesWithCategory('all')}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#6D28D9] transition-studio hover:text-[#5B21B6] whitespace-nowrap shrink-0 dark:text-[#A78BFA] dark:hover:text-[#C4B5FD]"
+          >
+            All {STARTER_TEMPLATES.length} templates
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+          {POPULAR_HOME_CATEGORIES.map((category) => {
+            const count = STARTER_TEMPLATES.filter((tpl) =>
+              tpl.categories.includes(category.id as Exclude<typeof category.id, 'all'>)
+            ).length;
+            return (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => openTemplatesWithCategory(category.id)}
+                className="group flex min-w-0 flex-col justify-between rounded-lg border border-[#E4E4E8] bg-white p-2.5 text-left transition-studio hover:border-[#6D28D9]/45 sm:rounded-xl sm:p-4 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-display text-xs font-semibold text-[#18181B] group-hover:text-[#6D28D9] sm:text-sm dark:text-[#F4F4F5] dark:group-hover:text-[#C4B5FD]">
+                    {isHindi ? category.labelHi : category.label}
+                  </p>
+                  <p className="mt-1 hidden text-xs leading-relaxed text-[#71717A] sm:line-clamp-2 dark:text-[#8A8A98]">
+                    {category.description}
+                  </p>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-1 border-t border-[#E4E4E8] pt-1.5 text-[10px] text-[#71717A] sm:mt-3 sm:pt-2 sm:text-xs dark:border-[#272732] dark:text-[#8A8A98]">
+                  <span className="truncate font-mono-tabular">{count} templates</span>
+                  <ArrowRight className="h-3 w-3 shrink-0 transition-studio group-hover:translate-x-0.5 group-hover:text-[#6D28D9] dark:group-hover:text-[#A78BFA]" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 3. Visible Templates Gallery (3-column Grid on Desktop, Tablet & Mobile) */}
       <TemplateDiscoverySection id="featured-templates" compactHomeMode />
 
-      {/* Recent Projects */}
+      {/* 4. AI Design Generator Section (Mode A: AI Layout & Mode B: AI Image) */}
+      <section
+        aria-labelledby="home-ai-heading"
+        className="rounded-xl border border-[#E4E4E8] bg-white p-5 sm:p-7 dark:border-[#272732] dark:bg-[#15151B]"
+      >
+        <div className="flex flex-col justify-between gap-4 border-b border-[#E4E4E8] pb-5 md:flex-row md:items-end dark:border-[#272732]">
+          <div className="max-w-2xl">
+            <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6D28D9] dark:text-[#A78BFA]">
+              <Sparkles className="h-3.5 w-3.5" />
+              AI Design Generator
+            </p>
+            <h2
+              id="home-ai-heading"
+              className="mt-1.5 font-display text-xl font-semibold tracking-tight text-[#18181B] sm:text-2xl dark:text-[#F4F4F5]"
+            >
+              Generate Editable Layouts or Visual Artwork From a Prompt
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+              PIXORA STUDIO separates structured editable canvas generation from AI image generation so you always know exactly what you are creating.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openCreateWithAIMode('layout')}
+            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#6D28D9] px-4 text-xs font-medium text-white transition-studio hover:bg-[#5B21B6] whitespace-nowrap shrink-0 dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
+          >
+            Open AI Studio
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="flex flex-col justify-between rounded-xl border border-[#E4E4E8] bg-[#FAFAFB] p-4 sm:p-5 dark:border-[#272732] dark:bg-[#1C1C24]">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#6D28D9] dark:text-[#C4B5FD]">
+                <Wand2 className="h-4 w-4" />
+                Mode A · AI Design Layout
+              </div>
+              <h3 className="mt-2 font-display text-base font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+                Prompt to Editable Canvas Layers
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+                Describe a poster, Instagram post, YouTube thumbnail, or Hindi festival greeting. Gemini builds real editable text boxes, shapes, colors, and CTA buttons that open straight inside the Design Editor.
+              </p>
+            </div>
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => openCreateWithAIMode('layout')}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#18181B] px-3.5 text-xs font-medium text-white transition-studio hover:bg-[#27272A] dark:bg-[#F4F4F5] dark:text-[#18181B] dark:hover:bg-white"
+              >
+                Generate AI Layout
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-xl border border-[#E4E4E8] bg-[#FAFAFB] p-4 sm:p-5 dark:border-[#272732] dark:bg-[#1C1C24]">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#6D28D9] dark:text-[#C4B5FD]">
+                <ImagePlus className="h-4 w-4" />
+                Mode B · AI Image Generation
+              </div>
+              <h3 className="mt-2 font-display text-base font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+                Generate Artwork &amp; Add to Editor
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+                Describe a background, product scene, or illustration with your preferred aspect ratio. Generated images can be downloaded or inserted directly onto an editable canvas layer.
+              </p>
+            </div>
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => openCreateWithAIMode('image')}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-3.5 text-xs font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] dark:border-[#363645] dark:bg-[#15151B] dark:text-[#F4F4F5] dark:hover:bg-[#24242F]"
+              >
+                Open AI Image Mode
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Recently Created Projects (Real User Projects Only — Honest Empty State) */}
       <section aria-labelledby="recent-projects-heading">
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2
             id="recent-projects-heading"
-            className="font-display text-base font-semibold text-[#18181B] dark:text-[#F4F4F5]"
+            className="font-display text-lg font-semibold text-[#18181B] dark:text-[#F4F4F5]"
           >
             {t.home.recentProjects}
           </h2>
@@ -170,7 +382,7 @@ export function HomeScreen() {
               </button>
               <button
                 type="button"
-                onClick={() => openCreateWithMode('ai')}
+                onClick={() => openCreateWithAIMode('layout')}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-4 text-xs font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] whitespace-nowrap shrink-0 dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#F4F4F5] dark:hover:bg-[#24242F]"
               >
                 <Sparkles className="h-3.5 w-3.5 text-[#6D28D9] dark:text-[#A78BFA]" />
@@ -179,7 +391,7 @@ export function HomeScreen() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {recentProjects.map((project) => (
               <button
                 key={project.id}
@@ -187,7 +399,7 @@ export function HomeScreen() {
                 onClick={() => openProjectInEditor(project.id)}
                 className="group overflow-hidden rounded-xl border border-[#E4E4E8] bg-white text-left transition-studio hover:border-[#6D28D9]/45 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
               >
-                <div className="h-40 w-full border-b border-[#E4E4E8] bg-[#F4F4F6] dark:border-[#272732] dark:bg-[#1C1C24]">
+                <div className="h-44 w-full border-b border-[#E4E4E8] bg-[#F4F4F6] dark:border-[#272732] dark:bg-[#1C1C24]">
                   <ProjectThumbnail project={project} compact />
                 </div>
                 <div className="p-3.5">
@@ -209,7 +421,7 @@ export function HomeScreen() {
         )}
       </section>
 
-      {/* Quick Actions */}
+      {/* 6. Workspace Shortcuts & Brand Kit */}
       <section aria-labelledby="quick-actions-heading">
         <div className="mb-4 flex items-center justify-between">
           <h2
@@ -220,34 +432,18 @@ export function HomeScreen() {
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <button
-            type="button"
-            onClick={() => openCreateWithMode('ai')}
-            className="group flex items-center justify-between rounded-xl border border-[#E4E4E8] bg-white p-4 text-left transition-studio hover:border-[#6D28D9]/45 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
-          >
-            <div>
-              <p className="text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
-                AI Design Generator
-              </p>
-              <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#8A8A98]">
-                Prompt to editable canvas
-              </p>
-            </div>
-            <Sparkles className="h-4 w-4 shrink-0 text-[#6D28D9] dark:text-[#A78BFA]" />
-          </button>
-
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <button
             type="button"
             onClick={() => openCreateWithMode('blank')}
-            className="group flex items-center justify-between rounded-xl border border-[#E4E4E8] bg-white p-4 text-left transition-studio hover:border-[#6D28D9]/45 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
+            className="group flex items-center justify-between gap-2 rounded-xl border border-[#E4E4E8] bg-white p-3.5 text-left transition-studio hover:border-[#6D28D9]/45 sm:p-4 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
           >
-            <div>
-              <p className="text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                 Custom Canvas Size
               </p>
-              <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#8A8A98]">
-                Social, print, slides & custom px
+              <p className="mt-0.5 truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
+                Social, print &amp; custom px
               </p>
             </div>
             <Plus className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
@@ -255,15 +451,31 @@ export function HomeScreen() {
 
           <button
             type="button"
-            onClick={() => openLibraryWithTab('uploaded')}
-            className="group flex items-center justify-between rounded-xl border border-[#E4E4E8] bg-white p-4 text-left transition-studio hover:border-[#6D28D9]/45 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
+            onClick={() => openTemplatesWithCategory('all')}
+            className="group flex items-center justify-between gap-2 rounded-xl border border-[#E4E4E8] bg-white p-3.5 text-left transition-studio hover:border-[#6D28D9]/45 sm:p-4 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
           >
-            <div>
-              <p className="text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
+                Template Gallery
+              </p>
+              <p className="mt-0.5 truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
+                {STARTER_TEMPLATES.length} editable starters
+              </p>
+            </div>
+            <LayoutTemplate className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openLibraryWithTab('uploaded')}
+            className="group flex items-center justify-between gap-2 rounded-xl border border-[#E4E4E8] bg-white p-3.5 text-left transition-studio hover:border-[#6D28D9]/45 sm:p-4 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                 Upload Asset
               </p>
-              <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#8A8A98]">
-                Images, logos & backdrops
+              <p className="mt-0.5 truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
+                Images, logos &amp; backdrops
               </p>
             </div>
             <ImagePlus className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
@@ -272,14 +484,14 @@ export function HomeScreen() {
           <button
             type="button"
             onClick={() => navigate('brand')}
-            className="group flex items-center justify-between rounded-xl border border-[#E4E4E8] bg-white p-4 text-left transition-studio hover:border-[#6D28D9]/45 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
+            className="group flex items-center justify-between gap-2 rounded-xl border border-[#E4E4E8] bg-white p-3.5 text-left transition-studio hover:border-[#6D28D9]/45 sm:p-4 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
           >
-            <div>
-              <p className="text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
-                Set Up Brand Kit
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
+                Brand Workspace
               </p>
-              <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#8A8A98]">
-                Logo, colors & fonts
+              <p className="mt-0.5 truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
+                Logo, colors &amp; fonts
               </p>
             </div>
             <Palette className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
@@ -287,7 +499,7 @@ export function HomeScreen() {
         </div>
       </section>
 
-      {/* Creative Library Shortcuts */}
+      {/* 7. Creative Library Shortcuts */}
       <section aria-labelledby="library-shortcuts-heading">
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2

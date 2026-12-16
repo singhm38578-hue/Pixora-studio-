@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  CalendarDays,
   CreditCard,
+  Eraser,
   FolderKanban,
   Globe,
   HelpCircle,
@@ -12,13 +14,16 @@ import {
   Menu,
   Moon,
   Palette,
+  PenTool,
   Plus,
   PlusSquare,
+  ScanSearch,
   Settings,
   Shield,
   Sparkles,
   Sun,
   User as UserIcon,
+  Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -42,9 +47,17 @@ const PRIMARY_NAV_ITEMS: NavItemConfig[] = [
   { id: 'projects', labelKey: 'projects', mobileLabel: 'Projects', icon: FolderKanban },
 ];
 
+const TOOLS_NAV_ITEMS: NavItemConfig[] = [
+  { id: 'writer', labelKey: 'writer', mobileLabel: 'Writer', icon: PenTool },
+  { id: 'bg-remover', labelKey: 'bgRemover', mobileLabel: 'BG Cut', icon: Eraser },
+  { id: 'design-checker', labelKey: 'designChecker', mobileLabel: 'Checker', icon: ScanSearch },
+];
+
 const WORKSPACE_NAV_ITEMS: NavItemConfig[] = [
+  { id: 'planner', labelKey: 'planner', mobileLabel: 'Planner', icon: CalendarDays },
   { id: 'library', labelKey: 'library', mobileLabel: 'Library', icon: Images },
   { id: 'brand', labelKey: 'brand', mobileLabel: 'Brand', icon: Palette },
+  { id: 'teams', labelKey: 'teams', mobileLabel: 'Teams', icon: Users },
   { id: 'plans', labelKey: 'plans', mobileLabel: 'Pricing', icon: CreditCard },
   { id: 'account', labelKey: 'account', mobileLabel: 'Account', icon: UserIcon },
   { id: 'settings', labelKey: 'settings', mobileLabel: 'Settings', icon: Settings },
@@ -65,8 +78,19 @@ const ADMIN_NAV_ITEM: NavItemConfig = {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { activeSection, navigate, resolvedTheme, updateSettings } = useWorkspace();
-  const { isSignedIn, isAdmin, firebaseUser, userProfile, quotaSummary, signInWithGoogle, signingIn } =
-    useAuth();
+  const {
+    isSignedIn,
+    isAdmin,
+    firebaseUser,
+    userProfile,
+    quotaSummary,
+    signInWithGoogle,
+    signInWithGoogleRedirect,
+    signingIn,
+    authError,
+    isEmbeddedPreview,
+    clearAuthError,
+  } = useAuth();
   const { t, isHindi, toggleHindiEnglish } = useI18n();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -75,11 +99,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     : WORKSPACE_NAV_ITEMS;
   const allMobileNavItems = [
     ...PRIMARY_NAV_ITEMS,
+    ...TOOLS_NAV_ITEMS,
     ...visibleWorkspaceItems,
     ...PUBLIC_INFO_NAV_ITEMS,
   ];
 
   const isSecondaryActive =
+    TOOLS_NAV_ITEMS.some((item) => item.id === activeSection) ||
     visibleWorkspaceItems.some((item) => item.id === activeSection) ||
     PUBLIC_INFO_NAV_ITEMS.some((item) => item.id === activeSection) ||
     activeSection === 'contact' ||
@@ -107,7 +133,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAFAFB] text-[#18181B] dark:bg-[#0D0D11] dark:text-[#F4F4F5]">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#FAFAFB] text-[#18181B] dark:bg-[#0D0D11] dark:text-[#F4F4F5]">
       {/* Desktop Sidebar */}
       <aside
         aria-label="Primary navigation"
@@ -157,11 +183,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               })}
             </div>
 
-            <div className="border-t border-[#E4E4E8] pt-4 dark:border-[#272732]">
-              <p className="px-3 pb-2 text-xs font-medium text-[#71717A] dark:text-[#8A8A98]">
+            <div className="border-t border-[#E4E4E8] pt-3.5 dark:border-[#272732]">
+              <p className="px-3 pb-1.5 text-xs font-medium text-[#71717A] dark:text-[#8A8A98]">
+                {t.nav.toolsGroup}
+              </p>
+              <div className="space-y-0.5">
+                {TOOLS_NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigate(item.id)}
+                      aria-current={active ? 'page' : undefined}
+                      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-studio whitespace-nowrap ${
+                        active
+                          ? 'bg-[#F5F3FF] text-[#5B21B6] dark:bg-[#7C3AED]/15 dark:text-[#C4B5FD]'
+                          : 'text-[#52525B] hover:bg-[#F4F4F6] hover:text-[#18181B] dark:text-[#B4B4C0] dark:hover:bg-[#1C1C24] dark:hover:text-[#F4F4F5]'
+                      }`}
+                    >
+                      <Icon
+                        className={`h-4 w-4 shrink-0 ${
+                          active
+                            ? 'text-[#6D28D9] dark:text-[#A78BFA]'
+                            : 'text-[#71717A] dark:text-[#8A8A98]'
+                        }`}
+                      />
+                      <span className="truncate">{t.nav[item.labelKey]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="border-t border-[#E4E4E8] pt-3.5 dark:border-[#272732]">
+              <p className="px-3 pb-1.5 text-xs font-medium text-[#71717A] dark:text-[#8A8A98]">
                 {t.nav.workspaceGroup}
               </p>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {visibleWorkspaceItems.map((item) => {
                   const Icon = item.icon;
                   const active = activeSection === item.id;
@@ -260,7 +320,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main Column */}
-      <div className="flex min-h-screen flex-col lg:pl-[248px]">
+      <div className="flex min-h-screen min-w-0 max-w-full flex-col lg:pl-[248px]">
         {/* Desktop Compact Top Navigation */}
         <header className="sticky top-0 z-20 hidden h-14 items-center justify-between gap-6 border-b border-[#E4E4E8] bg-white/95 px-8 backdrop-blur-xs lg:flex dark:border-[#272732] dark:bg-[#15151B]/95">
           <p className="text-sm font-medium text-[#52525B] whitespace-nowrap shrink-0 dark:text-[#B4B4C0]">
@@ -423,7 +483,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Viewport Content */}
-        <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 pt-6 pb-12 sm:px-6 lg:px-8 lg:pt-8">
+        <main className="mx-auto w-full min-w-0 max-w-[1160px] flex-1 px-3.5 pt-5 pb-12 sm:px-6 lg:px-8 lg:pt-8">
+          {authError && activeSection !== 'account' && (
+            <div
+              role="alert"
+              className="mb-5 rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/35 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3"
+            >
+              <span className="leading-relaxed">{authError}</span>
+              <div className="flex items-center gap-3 shrink-0">
+                {!isSignedIn && !isEmbeddedPreview && (
+                  <button
+                    type="button"
+                    disabled={signingIn}
+                    onClick={() => void signInWithGoogleRedirect()}
+                    className="font-semibold underline underline-offset-2 hover:text-amber-950 dark:hover:text-amber-100 disabled:opacity-60"
+                  >
+                    Try Redirect Sign-In
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={clearAuthError}
+                  className="font-medium underline underline-offset-2 opacity-80 hover:opacity-100"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
           {children}
         </main>
 

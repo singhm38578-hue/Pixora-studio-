@@ -1,6 +1,10 @@
 import { Canvas, FabricImage, Gradient, Rect, Textbox } from 'fabric';
 import type { CanvasBackgroundConfig, StarterTemplate } from '../../types/workspace';
-import { applyCanvasBackground, ensureObjectMetadata } from './fabricHelpers';
+import {
+  applyCanvasBackground,
+  ensureObjectMetadata,
+  lockImageAspectControls,
+} from './fabricHelpers';
 
 /**
  * Hydrates any PIXORA STUDIO template into genuine, fully editable Fabric.js
@@ -53,6 +57,7 @@ export async function applyStarterTemplateToCanvas(
         scaleY: coverScale,
       });
       ensureObjectMetadata(photo, 'Template Photo');
+      lockImageAspectControls(photo);
       canvas.add(photo);
     } catch {
       // Fallback gracefully if template photo fails to load
@@ -103,10 +108,16 @@ export async function applyStarterTemplateToCanvas(
     ensureObjectMetadata(scrim, 'Contrast Scrim');
     canvas.add(scrim);
 
-    // Optional editable Offer Badge (e.g., Restaurant 20% OFF)
+    // Optional editable Offer Badge (e.g., FLAT 40% OFF, COMBO ₹199)
     if (template.badgeSample) {
-      const badgeW = Math.round(210 * scale);
-      const badgeH = Math.round(62 * scale);
+      const badgeW = Math.min(
+        Math.round(contentWidth * 0.48),
+        Math.max(
+          Math.round(220 * scale),
+          Math.round((template.badgeSample.length * 18 + 56) * scale)
+        )
+      );
+      const badgeH = Math.round(58 * scale);
       const badgeBg = new Rect({
         left: designWidth - pad - badgeW,
         top: pad,
@@ -121,12 +132,12 @@ export async function applyStarterTemplateToCanvas(
       ensureObjectMetadata(badgeBg, 'Offer Badge Box');
 
       const badgeText = new Textbox(template.badgeSample, {
-        left: designWidth - pad - badgeW + Math.round(14 * scale),
-        top: pad + Math.round(15 * scale),
+        left: designWidth - pad - badgeW + Math.round(12 * scale),
+        top: pad + Math.round(16 * scale),
         originX: 'left',
         originY: 'top',
-        width: badgeW - Math.round(28 * scale),
-        fontSize: Math.round(28 * scale),
+        width: badgeW - Math.round(24 * scale),
+        fontSize: Math.round(23 * scale),
         fontWeight: '700',
         fontFamily: headingFont,
         fill: '#18181B',
@@ -204,8 +215,14 @@ export async function applyStarterTemplateToCanvas(
     canvas.add(kicker, headline, subline);
 
     if (template.ctaSample) {
-      const ctaW = Math.round(240 * scale);
-      const ctaH = Math.round(62 * scale);
+      const ctaW = Math.min(
+        Math.round(contentWidth * 0.65),
+        Math.max(
+          Math.round(240 * scale),
+          Math.round((template.ctaSample.length * 16 + 56) * scale)
+        )
+      );
+      const ctaH = Math.round(60 * scale);
       const ctaTop = Math.round(designHeight - pad - ctaH);
       const isLightBtn = template.layoutVariant === 'photo-product';
       const isAmberBtn = template.layoutVariant === 'photo-offer';

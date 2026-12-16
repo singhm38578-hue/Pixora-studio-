@@ -1,5 +1,6 @@
 import type {
   BrandKit,
+  BrandProfile,
   LibraryAsset,
   Project,
   StorageBreakdown,
@@ -12,21 +13,48 @@ export const STORAGE_KEYS = {
   FAVORITE_TEMPLATES: 'pixora_studio_v1_favorite_templates',
   TEMPLATE_USAGE: 'pixora_studio_v1_template_usage',
   LIBRARY_ASSETS: 'pixora_studio_v1_library_assets',
+  LIBRARY_FOLDERS: 'pixora_studio_v1_library_folders',
   BRAND_KIT: 'pixora_studio_v1_brand_kit',
+  BRAND_PROFILES: 'pixora_studio_v1_brand_profiles',
+  ACTIVE_BRAND_ID: 'pixora_studio_v1_active_brand_id',
+  SOCIAL_POSTS: 'pixora_studio_v1_social_posts',
   SETTINGS: 'pixora_studio_v1_settings',
   AI_PROMPTS: 'pixora_studio_v1_ai_prompts',
 } as const;
 
 export const DEFAULT_BRAND_KIT: BrandKit = {
+  id: 'brand_default',
   brandName: '',
+  businessDescription: '',
+  tagline: '',
   logoDataUrl: null,
   logoName: null,
   primaryColor: '#6D28D9',
   secondaryColor: '#18181B',
+  accentColor: '#F59E0B',
   headingFont: 'Plus Jakarta Sans',
   bodyFont: 'DM Sans',
   updatedAt: null,
 };
+
+export function createDefaultBrandProfile(overrides?: Partial<BrandProfile>): BrandProfile {
+  const now = new Date().toISOString();
+  return {
+    id: overrides?.id || generateId('brand'),
+    brandName: overrides?.brandName ?? '',
+    businessDescription: overrides?.businessDescription ?? '',
+    tagline: overrides?.tagline ?? '',
+    logoDataUrl: overrides?.logoDataUrl ?? null,
+    logoName: overrides?.logoName ?? null,
+    primaryColor: overrides?.primaryColor || '#6D28D9',
+    secondaryColor: overrides?.secondaryColor || '#18181B',
+    accentColor: overrides?.accentColor || '#F59E0B',
+    headingFont: overrides?.headingFont || 'Plus Jakarta Sans',
+    bodyFont: overrides?.bodyFont || 'DM Sans',
+    createdAt: overrides?.createdAt || now,
+    updatedAt: overrides?.updatedAt ?? null,
+  };
+}
 
 export function getUserScopedKey(baseKey: string, uid?: string | null): string {
   return uid ? `${baseKey}__u_${uid}` : baseKey;

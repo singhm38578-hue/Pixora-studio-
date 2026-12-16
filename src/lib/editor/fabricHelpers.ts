@@ -30,6 +30,9 @@ const PIXORA_CUSTOM_PROPS = [
   'pixoraCropPreset',
   'pixoraRole',
   'pixoraPlaceholderHint',
+  'pixoraImageFit',
+  'pixoraFrameW',
+  'pixoraFrameH',
 ] as const;
 
 export function configureFabricDefaults(): void {
@@ -91,22 +94,30 @@ export type PixoraFabricObject = FabricObject & {
   pixoraCropPreset?: ImageCropPreset;
   pixoraRole?: string;
   pixoraPlaceholderHint?: string;
+  pixoraImageFit?: 'cover' | 'contain';
+  pixoraFrameW?: number;
+  pixoraFrameH?: number;
 };
 
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/png',
   'image/jpeg',
+  'image/jpg',
   'image/webp',
   'image/svg+xml',
 ]);
 
+const ALLOWED_IMAGE_EXT_RE = /\.(png|jpe?g|webp|svg)$/i;
+
 export const MAX_UPLOAD_FILE_BYTES = 10 * 1024 * 1024; // 10 MB upload cap
 
 export function validateImageUploadFile(file: File): { ok: boolean; error?: string } {
-  if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type)) {
+  const mimeOk = file.type ? ALLOWED_IMAGE_MIME_TYPES.has(file.type.toLowerCase()) : false;
+  const extOk = ALLOWED_IMAGE_EXT_RE.test(file.name || '');
+  if (!mimeOk && !extOk) {
     return {
       ok: false,
-      error: 'Unsupported file type. Please upload PNG, JPG, WebP, or SVG images.',
+      error: 'Unsupported file type. Please upload JPG, JPEG, PNG, or WebP images.',
     };
   }
   if (file.size > MAX_UPLOAD_FILE_BYTES) {
@@ -116,6 +127,20 @@ export function validateImageUploadFile(file: File): { ok: boolean; error?: stri
     };
   }
   return { ok: true };
+}
+
+/**
+ * Prevents accidental stretching/distortion when resizing photos on desktop or mobile
+ * by locking uniform aspect scaling and hiding middle edge stretch handles.
+ */
+export function lockImageAspectControls(image: FabricImage): void {
+  image.set({ lockUniScaling: true });
+  image.setControlsVisibility({
+    mt: false,
+    mb: false,
+    ml: false,
+    mr: false,
+  });
 }
 
 export function ensureObjectMetadata(obj: FabricObject, fallbackName?: string): PixoraFabricObject {
@@ -428,32 +453,185 @@ export async function createImageElementFromUrl(
 
   const meta = ensureObjectMetadata(image, name);
   meta.pixoraCropPreset = 'original';
+  meta.pixoraImageFit = 'contain';
+  meta.pixoraFrameW = Math.round(imgW * scale);
+  meta.pixoraFrameH = Math.round(imgH * scale);
+  lockImageAspectControls(image);
   return image;
+}
+
+/**
+ * Fits a FabricImage into an exact target visual frame (targetW x targetH)
+ * without stretching or distorting aspect ratio. Uses centered cover-crop by default
+ * and optional rounded-corner clipPath when borderRadius > 0.
+ */
+export function fitImageIntoFrame(
+  image: FabricImage,
+  targetW: number,
+  targetH: number,
+  options?: {
+    borderRadius?: number;
+    fit?: 'cover' | 'contain';
+  }
+): void {
+  const safeTargetW = Math.max(16, targetW);
+  const safeTargetH = Math.max(16, targetH);
+  const orig = image.getOriginalSize();
+  const natW = Math.max(1, orig.width || image.width || 400);
+  const natH = Math.max(1, orig.height || image.height || 400);
+  const fit = options?.fit === 'contain' ? 'contain' : 'cover';
+  const radiusPx = Math.max(0, Number(options?.borderRadius ?? 0));
+
+  if (fit === 'contain') {
+    const scale = Math.min(safeTargetW / natW, safeTargetH / natH);
+    const localRadius = radiusPx > 0 ? radiusPx / Math.max(0.01, scale) : 0;
+    const clipPath =
+      localRadius > 0
+        ? new Rect({
+            width: natW,
+            height: natH,
+            rx: localRadius,
+            ry: localRadius,
+            left: 0,
+            top: 0,
+            originX: 'center',
+            originY: 'center',
+          })
+        : undefined;
+
+    image.set({
+      cropX: 0,
+      cropY: 0,
+      width: natW,
+      height: natH,
+      scaleX: Math.max(0.02, scale),
+      scaleY: Math.max(0.02, scale),
+      clipPath,
+    });
+    const meta = image as PixoraFabricObject;
+    meta.pixoraImageFit = 'contain';
+    meta.pixoraFrameW = Math.round(safeTargetW);
+    meta.pixoraFrameH = Math.round(safeTargetH);
+    lockImageAspectControls(image);
+    image.setCoords();
+    return;
+  }
+
+  // Cover-crop: compute centered source rectangle matching target aspect ratio
+  const targetRatio = safeTargetW / safeTargetH;
+  const sourceRatio = natW / natH;
+
+  let cropW = natW;
+  let cropH = natH;
+  if (sourceRatio > targetRatio) {
+    cropH = natH;
+    cropW = Math.max(1, Math.round(natH * targetRatio));
+  } else {
+    cropW = natW;
+    cropH = Math.max(1, Math.round(natW / targetRatio));
+  }
+
+  const cropX = Math.max(0, Math.round((natW - cropW) / 2));
+  const cropY = Math.max(0, Math.round((natH - cropH) / 2));
+  const uniformScale = Math.max(0.02, safeTargetW / cropW);
+
+  const localRadius = radiusPx > 0 ? radiusPx / uniformScale : 0;
+  const clipPath =
+    localRadius > 0
+      ? new Rect({
+          width: cropW,
+          height: cropH,
+          rx: localRadius,
+          ry: localRadius,
+          left: 0,
+          top: 0,
+          originX: 'center',
+          originY: 'center',
+        })
+      : undefined;
+
+  image.set({
+    cropX,
+    cropY,
+    width: cropW,
+    height: cropH,
+    scaleX: uniformScale,
+    scaleY: uniformScale,
+    clipPath,
+  });
+  const meta = image as PixoraFabricObject;
+  meta.pixoraImageFit = 'cover';
+  meta.pixoraFrameW = Math.round(safeTargetW);
+  meta.pixoraFrameH = Math.round(safeTargetH);
+  lockImageAspectControls(image);
+  image.setCoords();
+}
+
+export function setImageFitMode(image: FabricImage, mode: 'cover' | 'contain'): void {
+  const meta = image as PixoraFabricObject;
+  const prevCenter = image.getCenterPoint();
+  const prevClip = image.clipPath;
+
+  let prevRadiusPx = 0;
+  if (prevClip && prevClip instanceof Rect && (prevClip.rx ?? 0) > 0) {
+    prevRadiusPx = (prevClip.rx ?? 0) * Math.max(0.01, image.scaleX ?? 1);
+  }
+
+  const frameW = Math.max(24, meta.pixoraFrameW || image.getScaledWidth());
+  const frameH = Math.max(24, meta.pixoraFrameH || image.getScaledHeight());
+
+  fitImageIntoFrame(image, frameW, frameH, {
+    borderRadius: prevRadiusPx,
+    fit: mode,
+  });
+  meta.pixoraCropPreset = 'original';
+  image.setPositionByOrigin(prevCenter, 'center', 'center');
+  image.setCoords();
 }
 
 export async function replaceImageSource(
   image: FabricImage,
-  newUrl: string
+  newUrl: string,
+  options?: { fit?: 'cover' | 'contain' }
 ): Promise<void> {
-  const prevDisplayedW = image.getScaledWidth();
-  const prevDisplayedH = image.getScaledHeight();
+  const meta = image as PixoraFabricObject;
+  const prevDisplayedW = Math.max(24, meta.pixoraFrameW || image.getScaledWidth());
+  const prevDisplayedH = Math.max(24, meta.pixoraFrameH || image.getScaledHeight());
+  const prevCenter = image.getCenterPoint();
+  const prevClip = image.clipPath;
+  const prevPreset = meta.pixoraCropPreset;
+  const nextFit = options?.fit ?? meta.pixoraImageFit ?? 'cover';
+
+  // Estimate displayed corner radius if previous clipPath was a rounded Rect
+  let prevRadiusPx = 0;
+  if (prevClip && prevClip instanceof Rect && (prevClip.rx ?? 0) > 0) {
+    prevRadiusPx = (prevClip.rx ?? 0) * Math.max(0.01, image.scaleX ?? 1);
+  }
 
   await image.setSrc(newUrl, { crossOrigin: 'anonymous' });
-  const naturalW = image.getOriginalSize().width || image.width || 400;
-  const naturalH = image.getOriginalSize().height || image.height || 400;
 
-  // Reset crop and preserve visual footprint cleanly
-  image.set({
-    cropX: 0,
-    cropY: 0,
-    width: naturalW,
-    height: naturalH,
-    clipPath: undefined,
-    scaleX: prevDisplayedW / naturalW,
-    scaleY: prevDisplayedH / naturalH,
+  fitImageIntoFrame(image, prevDisplayedW, prevDisplayedH, {
+    borderRadius: prevRadiusPx,
+    fit: nextFit,
   });
 
-  (image as PixoraFabricObject).pixoraCropPreset = 'original';
+  if (prevPreset === 'circle') {
+    const side = Math.min(image.width || 1, image.height || 1);
+    image.set({
+      clipPath: new Circle({
+        radius: side / 2,
+        left: 0,
+        top: 0,
+        originX: 'center',
+        originY: 'center',
+      }),
+    });
+  } else {
+    meta.pixoraCropPreset = 'original';
+  }
+
+  image.setPositionByOrigin(prevCenter, 'center', 'center');
+  lockImageAspectControls(image);
   image.setCoords();
 }
 
@@ -517,7 +695,11 @@ export function applyImageCropPreset(image: FabricImage, preset: ImageCropPreset
   });
 
   image.setPositionByOrigin(currentCenter, 'center', 'center');
-  (image as PixoraFabricObject).pixoraCropPreset = preset;
+  const meta = image as PixoraFabricObject;
+  meta.pixoraCropPreset = preset;
+  meta.pixoraFrameW = Math.round(image.getScaledWidth());
+  meta.pixoraFrameH = Math.round(image.getScaledHeight());
+  lockImageAspectControls(image);
   image.setCoords();
 }
 

@@ -278,6 +278,74 @@ service cloud.firestore {
         allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
         allow create, update, delete: if false;
       }
+
+      // =============================================================
+      // SUBCOLLECTION: /users/{userId}/brandProfiles/{profileId}
+      // Strict per-user brand kit profiles.
+      // =============================================================
+      match /brandProfiles/{profileId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+        allow create, update: if isValidId(userId) &&
+          isValidId(profileId) &&
+          isOwner(userId) &&
+          isValidString(incoming().name, 1, 100);
+        allow delete: if isValidId(userId) && isValidId(profileId) && isOwner(userId);
+      }
+
+      // =============================================================
+      // SUBCOLLECTION: /users/{userId}/socialPosts/{postId}
+      // Strict per-user social media planner records.
+      // =============================================================
+      match /socialPosts/{postId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+        allow create, update: if isValidId(userId) &&
+          isValidId(postId) &&
+          isOwner(userId) &&
+          isValidString(incoming().title, 1, 160) &&
+          incoming().status in ['draft', 'planned', 'published', 'cancelled'];
+        allow delete: if isValidId(userId) && isValidId(postId) && isOwner(userId);
+      }
+
+      // =============================================================
+      // SUBCOLLECTION: /users/{userId}/libraryFolders/{folderId}
+      // Strict per-user Creative Cloud Library folders.
+      // =============================================================
+      match /libraryFolders/{folderId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+        allow create, update: if isValidId(userId) &&
+          isValidId(folderId) &&
+          isOwner(userId) &&
+          isValidString(incoming().name, 1, 80);
+        allow delete: if isValidId(userId) && isValidId(folderId) && isOwner(userId);
+      }
+
+      // =============================================================
+      // SUBCOLLECTION: /users/{userId}/libraryAssets/{assetId}
+      // Strict per-user Creative Cloud Library metadata (paired with storage.rules).
+      // =============================================================
+      match /libraryAssets/{assetId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+        allow create, update: if isValidId(userId) &&
+          isValidId(assetId) &&
+          isOwner(userId) &&
+          incoming().ownerId == userId &&
+          isValidString(incoming().name, 1, 140);
+        allow delete: if isValidId(userId) && isValidId(assetId) && isOwner(userId);
+      }
+
+      // =============================================================
+      // SUBCOLLECTION: /users/{userId}/teamMemberships/{teamId}
+      // Index of teams the verified user belongs to.
+      // =============================================================
+      match /teamMemberships/{teamId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+        allow create, update: if isValidId(userId) &&
+          isValidId(teamId) &&
+          isOwner(userId) &&
+          incoming().teamId == teamId &&
+          incoming().role in ['owner', 'admin', 'editor', 'viewer'];
+        allow delete: if isValidId(userId) && isValidId(teamId) && isOwner(userId);
+      }
     }
 
     // ===============================================================
@@ -400,6 +468,142 @@ service cloud.firestore {
       allow get: if isValidId(adminUid) && isAdmin();
       allow list: if isAdmin();
       allow create, update, delete: if false;
+    }
+
+    // ===============================================================
+    // COLLECTION: /teams/{teamId} (Strict Team Isolation & RBAC)
+    // ===============================================================
+    function teamMemberPath(teamId, uid) {
+      return /databases/$(database)/documents/teams/$(teamId)/members/$(uid);
+    }
+
+    function isTeamMember(teamId) {
+      return isVerifiedUser() && exists(teamMemberPath(teamId, request.auth.uid));
+    }
+
+    function getTeamRole(teamId) {
+      return get(teamMemberPath(teamId, request.auth.uid)).data.role;
+    }
+
+    function isTeamOwner(teamId) {
+      return isTeamMember(teamId) && getTeamRole(teamId) == 'owner';
+    }
+
+    function isTeamOwnerOrAdmin(teamId) {
+      return isTeamMember(teamId) && getTeamRole(teamId) in ['owner', 'admin'];
+    }
+
+    function canEditTeamContent(teamId) {
+      return isTeamMember(teamId) && getTeamRole(teamId) in ['owner', 'admin', 'editor'];
+    }
+
+    match /teams/{teamId} {
+      // Knowing a workspace URL never grants access: caller must be a verified team member.
+      allow get: if isValidId(teamId) && isTeamMember(teamId);
+      allow list: if false;
+
+      allow create: if isValidId(teamId) &&
+        isVerifiedUser() &&
+        incoming().ownerUid == request.auth.uid &&
+        isValidString(incoming().name, 2, 80);
+
+      allow update: if isValidId(teamId) &&
+        isTeamOwnerOrAdmin(teamId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        isValidString(incoming().name, 2, 80);
+
+      allow delete: if isValidId(teamId) && isTeamOwner(teamId);
+
+      // Members subcollection
+      match /members/{memberUid} {
+        allow get, list: if isValidId(teamId) && isTeamMember(teamId);
+
+        // Either team creator bootstrapping owner record, OR invited user accepting a valid pending invite matching their email
+        allow create: if isValidId(teamId) &&
+          isValidId(memberUid) &&
+          isVerifiedUser() &&
+          memberUid == request.auth.uid &&
+          incoming().uid == request.auth.uid && (
+            (
+              incoming().role == 'owner' &&
+              get(/databases/$(database)/documents/teams/$(teamId)).data.ownerUid == request.auth.uid
+            ) || (
+              incoming().role in ['admin', 'editor', 'viewer'] &&
+              'inviteId' in incoming() &&
+              isValidId(incoming().inviteId) &&
+              exists(/databases/$(database)/documents/teams/$(teamId)/invites/$(incoming().inviteId)) &&
+              get(/databases/$(database)/documents/teams/$(teamId)/invites/$(incoming().inviteId)).data.status == 'pending' &&
+              get(/databases/$(database)/documents/teams/$(teamId)/invites/$(incoming().inviteId)).data.email == request.auth.token.email &&
+              get(/databases/$(database)/documents/teams/$(teamId)/invites/$(incoming().inviteId)).data.role == incoming().role
+            )
+          );
+
+        // Role updates: owners can update non-owners; admins can update editors/viewers (never promoting to owner)
+        allow update: if isValidId(teamId) &&
+          isValidId(memberUid) &&
+          isTeamOwnerOrAdmin(teamId) &&
+          existing().role != 'owner' &&
+          incoming().role in ['admin', 'editor', 'viewer'] &&
+          incoming().uid == existing().uid &&
+          (isTeamOwner(teamId) || existing().role != 'admin');
+
+        // Owners can remove non-owners; admins can remove editors/viewers; non-owners can leave
+        allow delete: if isValidId(teamId) &&
+          isValidId(memberUid) &&
+          isTeamMember(teamId) &&
+          existing().role != 'owner' && (
+            memberUid == request.auth.uid ||
+            isTeamOwner(teamId) ||
+            (isTeamOwnerOrAdmin(teamId) && existing().role != 'admin')
+          );
+      }
+
+      // Invites subcollection
+      match /invites/{inviteId} {
+        // Invited user may get their own invite doc by ID; owners/admins may get & list all team invites
+        allow get: if isValidId(teamId) && isValidId(inviteId) && (
+          isTeamOwnerOrAdmin(teamId) ||
+          (isVerifiedUser() && resource != null && resource.data.email == request.auth.token.email)
+        );
+        allow list: if isValidId(teamId) && isTeamOwnerOrAdmin(teamId);
+
+        allow create: if isValidId(teamId) &&
+          isValidId(inviteId) &&
+          isTeamOwnerOrAdmin(teamId) &&
+          incoming().teamId == teamId &&
+          incoming().status == 'pending' &&
+          incoming().role in ['admin', 'editor', 'viewer'] &&
+          isValidEmail(incoming().email);
+
+        // Invited user may mark their own pending invite as accepted; owner/admin may revoke
+        allow update: if isValidId(teamId) && isValidId(inviteId) && (
+          (
+            isVerifiedUser() &&
+            existing().status == 'pending' &&
+            existing().email == request.auth.token.email &&
+            incoming().status == 'accepted' &&
+            incoming().email == existing().email &&
+            incoming().role == existing().role
+          ) || (
+            isTeamOwnerOrAdmin(teamId) &&
+            incoming().status == 'revoked'
+          )
+        );
+
+        allow delete: if isValidId(teamId) && isValidId(inviteId) && isTeamOwnerOrAdmin(teamId);
+      }
+
+      // Shared team projects subcollection (Viewers strictly read-only)
+      match /projects/{projectId} {
+        allow get, list: if isValidId(teamId) && isTeamMember(teamId);
+        allow create, update: if isValidId(teamId) &&
+          isValidId(projectId) &&
+          canEditTeamContent(teamId) &&
+          isValidString(incoming().name, 1, 140);
+        allow delete: if isValidId(teamId) &&
+          isValidId(projectId) &&
+          canEditTeamContent(teamId);
+      }
     }
   }
 }

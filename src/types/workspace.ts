@@ -3,8 +3,13 @@ export type NavSection =
   | 'create'
   | 'templates'
   | 'projects'
+  | 'writer'
+  | 'bg-remover'
+  | 'design-checker'
+  | 'planner'
   | 'library'
   | 'brand'
+  | 'teams'
   | 'plans'
   | 'account'
   | 'settings'
@@ -44,11 +49,13 @@ export type TemplateCategory =
   | 'instagram-stories'
   | 'youtube-thumbnails'
   | 'posters'
-  | 'business-promotions'
-  | 'restaurant-promotions'
+  | 'marketing-ads'
+  | 'festival-designs'
   | 'product-advertisements'
   | 'motivational-designs'
-  | 'festival-designs'
+  | 'business-social-media'
+  | 'business-promotions'
+  | 'restaurant-promotions'
   | 'educational-designs';
 
 export type TemplateLayoutVariant =
@@ -178,6 +185,12 @@ export type LibraryCategory =
 
 export type LibraryFilterTab = 'all' | LibraryCategory | 'favorites';
 
+export interface LibraryFolder {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
 export interface LibraryAsset {
   id: string;
   name: string;
@@ -190,6 +203,10 @@ export interface LibraryAsset {
   sizeBytes: number;
   mimeType?: string;
   favorite: boolean;
+  folderId?: string | null;
+  storagePath?: string | null;
+  cloudUrl?: string | null;
+  syncStatus?: 'local' | 'cloud' | 'syncing' | 'error';
   createdAt: string;
 }
 
@@ -202,14 +219,101 @@ export type BrandFontOption =
   | 'Lora';
 
 export interface BrandKit {
+  id?: string;
   brandName: string;
+  businessDescription?: string;
+  tagline?: string;
   logoDataUrl: string | null;
   logoName: string | null;
   primaryColor: string;
   secondaryColor: string;
+  accentColor?: string;
   headingFont: BrandFontOption;
   bodyFont: BrandFontOption;
   updatedAt: string | null;
+}
+
+export interface BrandProfile extends BrandKit {
+  id: string;
+  businessDescription: string;
+  tagline: string;
+  accentColor: string;
+  createdAt: string;
+}
+
+export type SocialPlatform =
+  | 'instagram-post'
+  | 'instagram-story'
+  | 'facebook'
+  | 'youtube'
+  | 'whatsapp-status'
+  | 'linkedin';
+
+export type SocialPostStatus = 'draft' | 'planned' | 'published' | 'cancelled';
+
+export interface SocialPost {
+  id: string;
+  title: string;
+  platform: SocialPlatform;
+  caption: string;
+  hashtags: string;
+  scheduledDate: string; // YYYY-MM-DD
+  scheduledTime: string; // HH:mm
+  status: SocialPostStatus;
+  linkedProjectId?: string | null;
+  brandProfileId?: string | null;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TeamRole = 'owner' | 'admin' | 'editor' | 'viewer';
+
+export interface TeamMember {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: TeamRole;
+  joinedAt: string;
+  addedByUid?: string;
+}
+
+export interface TeamInvite {
+  id: string;
+  teamId: string;
+  email: string;
+  role: Exclude<TeamRole, 'owner'>;
+  status: 'pending' | 'accepted' | 'revoked';
+  invitedByUid: string;
+  invitedByEmail: string;
+  createdAt: string;
+  acceptedAt?: string;
+}
+
+export interface TeamSharedProject {
+  id: string;
+  projectId: string;
+  name: string;
+  formatLabel: string;
+  width: number;
+  height: number;
+  thumbnail?: string;
+  sharedByUid: string;
+  sharedByEmail: string;
+  sharedAt: string;
+}
+
+export interface TeamWorkspace {
+  id: string;
+  name: string;
+  description: string;
+  ownerUid: string;
+  currentUserRole: TeamRole;
+  members: TeamMember[];
+  invites: TeamInvite[];
+  sharedProjects: TeamSharedProject[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type AppearanceMode = 'light' | 'dark' | 'system';

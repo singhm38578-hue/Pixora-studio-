@@ -16,9 +16,12 @@ export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
 
 export type UsageEventType =
   | 'ai_generate'
+  | 'ai_image'
   | 'ai_edit'
   | 'ai_quality'
   | 'ai_resize'
+  | 'ai_writer'
+  | 'ai_design_check'
   | 'export_png'
   | 'export_jpg'
   | 'project_create'

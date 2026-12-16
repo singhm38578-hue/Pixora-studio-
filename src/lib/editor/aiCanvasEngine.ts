@@ -3,6 +3,7 @@ import {
   Circle,
   FabricImage,
   FabricObject,
+  Gradient,
   Line,
   Rect,
   StaticCanvas,
@@ -26,6 +27,7 @@ import {
   configureFabricDefaults,
   ensureObjectMetadata,
   findObjectByPixoraId,
+  fitImageIntoFrame,
   generateThumbnailDataUrl,
   serializeCanvasState,
   toSafeHexColor,
@@ -86,6 +88,46 @@ export function toCanvasBackgroundConfig(
   };
 }
 
+function hexToRgba(hex: string, alpha: number): string {
+  const safe = toSafeHexColor(hex, '#18181B').replace('#', '');
+  const r = Number.parseInt(safe.slice(0, 2), 16) || 0;
+  const g = Number.parseInt(safe.slice(2, 4), 16) || 0;
+  const b = Number.parseInt(safe.slice(4, 6), 16) || 0;
+  const a = clamp(alpha, 0, 1);
+  return `rgba(${r}, ${g}, ${b}, ${Number(a.toFixed(3))})`;
+}
+
+function buildLinearGradientFill(
+  width: number,
+  height: number,
+  startHex: string,
+  endHex: string,
+  angleDeg: number,
+  startOpacity = 1,
+  endOpacity = 0
+): Gradient<'linear'> {
+  const rad = ((angleDeg % 360) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const cx = width / 2;
+  const cy = height / 2;
+  const halfSpanX = (Math.abs(cos) * width + Math.abs(sin) * height) / 2;
+  const x1 = cx - cos * halfSpanX;
+  const y1 = cy - sin * halfSpanX;
+  const x2 = cx + cos * halfSpanX;
+  const y2 = cy + sin * halfSpanX;
+
+  return new Gradient({
+    type: 'linear',
+    gradientUnits: 'pixels',
+    coords: { x1, y1, x2, y2 },
+    colorStops: [
+      { offset: 0, color: hexToRgba(startHex, startOpacity) },
+      { offset: 1, color: hexToRgba(endHex, endOpacity) },
+    ],
+  });
+}
+
 export function createFabricObjectFromAISpec(
   el: AIDesignElementSpec,
   canvasWidth: number,
@@ -95,8 +137,11 @@ export function createFabricObjectFromAISpec(
   const top = Math.round((clamp(el.topPct, 0, 96) / 100) * canvasHeight);
   const width = Math.max(24, Math.round((clamp(el.widthPct, 2, 100) / 100) * canvasWidth));
   const height = Math.max(6, Math.round((clamp(el.heightPct, 1, 100) / 100) * canvasHeight));
-  const fill = toSafeHexColor(el.fill, '#18181B');
-  const stroke = el.stroke ? toSafeHexColor(el.stroke, fill) : undefined;
+  const rawFill = (el.fill || '').trim().toLowerCase();
+  const isTransparentFill =
+    el.kind !== 'text' && (rawFill === 'transparent' || rawFill === 'none' || rawFill === '');
+  const fill = isTransparentFill ? 'transparent' : toSafeHexColor(el.fill, '#18181B');
+  const stroke = el.stroke ? toSafeHexColor(el.stroke, fill === 'transparent' ? '#D4AF37' : fill) : undefined;
   const strokeWidth = clamp(Number(el.strokeWidth ?? 0), 0, 24);
   const opacity = clamp(Number(el.opacity ?? 1), 0.08, 1);
   const angle = Number.isFinite(el.angle) ? clamp(el.angle!, -360, 360) : 0;
@@ -139,6 +184,37 @@ export function createFabricObjectFromAISpec(
         ? toSafeHexColor(el.textBackgroundColor, '')
         : '',
       splitByGrapheme: false,
+    });
+  } else if (el.kind === 'gradient-rect') {
+    const radius = clamp(Number(el.borderRadius ?? 0), 0, 80);
+    const gradStart = toSafeHexColor(el.gradientStart, fill);
+    const gradEnd = toSafeHexColor(el.gradientEnd, gradStart);
+    const gradAngle = Number.isFinite(el.gradientAngle) ? el.gradientAngle! : 0;
+    const startAlpha = clamp(Number(el.gradientStartOpacity ?? 0.92), 0, 1);
+    const endAlpha = clamp(Number(el.gradientEndOpacity ?? 0), 0, 1);
+
+    obj = new Rect({
+      left,
+      top,
+      originX: 'left',
+      originY: 'top',
+      width,
+      height,
+      rx: radius,
+      ry: radius,
+      fill: buildLinearGradientFill(
+        width,
+        height,
+        gradStart,
+        gradEnd,
+        gradAngle,
+        startAlpha,
+        endAlpha
+      ),
+      stroke,
+      strokeWidth,
+      opacity,
+      angle,
     });
   } else if (el.kind === 'circle') {
     const diameter = Math.max(24, Math.min(width, height));
@@ -190,8 +266,8 @@ export function createFabricObjectFromAISpec(
       height,
       rx: radius,
       ry: radius,
-      fill: toSafeHexColor(el.fill, '#E4E4E8'),
-      stroke: toSafeHexColor(el.stroke, '#6D28D9'),
+      fill: toSafeHexColor(el.fill, '#27272A'),
+      stroke: toSafeHexColor(el.stroke, '#D4AF37'),
       strokeWidth: Math.max(2, strokeWidth || 3),
       strokeDashArray: [14, 10],
       opacity: clamp(opacity, 0.35, 1),
@@ -228,18 +304,73 @@ export function createFabricObjectFromAISpec(
   tagged.pixoraLocked = false;
   tagged.pixoraRole = el.kind === 'image-placeholder' ? 'image-placeholder' : el.role;
   if (el.kind === 'image-placeholder') {
-    tagged.pixoraPlaceholderHint = el.placeholderHint || 'Upload photo into this frame';
+    tagged.pixoraPlaceholderHint =
+      el.placeholderHint || el.imagePrompt?.slice(0, 120) || 'Upload photo into this frame';
   }
   return tagged;
 }
 
+/**
+ * Async variant that resolves real FabricImage elements (from AI image generation
+ * or user-uploaded product/model photos) cleanly cropped into their exact layout bounds.
+ */
+export async function createFabricObjectFromAISpecAsync(
+  el: AIDesignElementSpec,
+  canvasWidth: number,
+  canvasHeight: number
+): Promise<FabricObject> {
+  if ((el.kind === 'image' || el.kind === 'image-placeholder') && el.imageDataUrl) {
+    const left = Math.round((clamp(el.leftPct, 0, 96) / 100) * canvasWidth);
+    const top = Math.round((clamp(el.topPct, 0, 96) / 100) * canvasHeight);
+    const width = Math.max(32, Math.round((clamp(el.widthPct, 2, 100) / 100) * canvasWidth));
+    const height = Math.max(32, Math.round((clamp(el.heightPct, 2, 100) / 100) * canvasHeight));
+    const opacity = clamp(Number(el.opacity ?? 1), 0.08, 1);
+    const angle = Number.isFinite(el.angle) ? clamp(el.angle!, -360, 360) : 0;
+    const borderRadius = clamp(Number(el.borderRadius ?? 0), 0, 80);
+
+    try {
+      const img = await FabricImage.fromURL(el.imageDataUrl, { crossOrigin: 'anonymous' });
+      fitImageIntoFrame(img, width, height, {
+        borderRadius,
+        fit: el.imageFit === 'contain' ? 'contain' : 'cover',
+      });
+      img.set({
+        originX: 'center',
+        originY: 'center',
+        left: left + width / 2,
+        top: top + height / 2,
+        opacity,
+        angle,
+      });
+      img.setCoords();
+
+      const tagged = img as PixoraFabricObject;
+      tagged.pixoraId = (el.id || '').trim() || generateId('el');
+      tagged.pixoraName = (el.name || 'Hero Image').trim().slice(0, 36);
+      tagged.pixoraLocked = false;
+      tagged.pixoraRole = el.role || 'hero-image';
+      tagged.pixoraCropPreset = 'original';
+      return tagged;
+    } catch {
+      // Fall back to editable placeholder frame only if image decoding fails
+    }
+  }
+
+  return createFabricObjectFromAISpec(el, canvasWidth, canvasHeight);
+}
+
 export async function buildProjectDocumentFromAISpec(
   projectId: string,
-  spec: AIDesignSpec
+  spec: AIDesignSpec,
+  options?: {
+    uploadedHeroImageDataUrl?: string | null;
+    uploadedHeroImageFit?: 'cover' | 'contain';
+  }
 ): Promise<{
   document: Omit<ProjectDocument, 'sizeBytes'>;
   thumbnailDataUrl: string;
   backdropColor: string;
+  insertedImageCount: number;
 }> {
   configureFabricDefaults();
 
@@ -258,14 +389,43 @@ export async function buildProjectDocumentFromAISpec(
     await applyCanvasBackground(offscreen, bgConfig, spec.width, spec.height);
 
     const usedIds = new Set<string>();
-    spec.elements.forEach((el) => {
-      const fabricObj = createFabricObjectFromAISpec(el, spec.width, spec.height) as PixoraFabricObject;
+    let userImageConsumed = false;
+    let insertedImageCount = 0;
+
+    for (const rawEl of spec.elements) {
+      let el = rawEl;
+      if (
+        options?.uploadedHeroImageDataUrl &&
+        !userImageConsumed &&
+        (el.kind === 'image-placeholder' || el.kind === 'image')
+      ) {
+        el = {
+          ...el,
+          kind: 'image',
+          role: 'hero-image',
+          imageDataUrl: options.uploadedHeroImageDataUrl,
+          imageFit: options.uploadedHeroImageFit || el.imageFit || 'cover',
+        };
+        userImageConsumed = true;
+      }
+
+      const rawObj = await createFabricObjectFromAISpecAsync(
+        el,
+        spec.width,
+        spec.height
+      );
+
+      if (rawObj instanceof FabricImage) {
+        insertedImageCount += 1;
+      }
+
+      const fabricObj = rawObj as PixoraFabricObject;
       if (fabricObj.pixoraId && usedIds.has(fabricObj.pixoraId)) {
         fabricObj.pixoraId = generateId('el');
       }
       if (fabricObj.pixoraId) usedIds.add(fabricObj.pixoraId);
       offscreen.add(fabricObj);
-    });
+    }
 
     offscreen.renderAll();
 
@@ -289,6 +449,83 @@ export async function buildProjectDocumentFromAISpec(
       },
       thumbnailDataUrl,
       backdropColor: bgConfig.type === 'gradient' ? bgConfig.gradientStart : bgConfig.color,
+      insertedImageCount,
+    };
+  } finally {
+    await offscreen.dispose();
+  }
+}
+
+/**
+ * Creates a real editable Fabric.js project document containing an AI-generated image
+ * fitted cleanly onto the canvas so users can add text, shapes, overlays, and export.
+ */
+export async function buildProjectDocumentFromGeneratedImage(params: {
+  projectId: string;
+  imageDataUrl: string;
+  width: number;
+  height: number;
+  layerName?: string;
+}): Promise<{
+  document: Omit<ProjectDocument, 'sizeBytes'>;
+  thumbnailDataUrl: string;
+  backdropColor: string;
+}> {
+  configureFabricDefaults();
+
+  const offscreen = new StaticCanvas(undefined, {
+    width: params.width,
+    height: params.height,
+    enableRetinaScaling: false,
+  });
+
+  try {
+    const bgConfig: CanvasBackgroundConfig = {
+      type: 'solid',
+      color: '#18181B',
+      gradientStart: '#18181B',
+      gradientEnd: '#27272A',
+      gradientAngle: 135,
+      imageDataUrl: null,
+    };
+    await applyCanvasBackground(offscreen, bgConfig, params.width, params.height);
+
+    const img = await FabricImage.fromURL(params.imageDataUrl, { crossOrigin: 'anonymous' });
+    const natW = img.width || params.width;
+    const natH = img.height || params.height;
+    const coverScale = Math.max(params.width / natW, params.height / natH);
+    img.set({
+      left: params.width / 2,
+      top: params.height / 2,
+      originX: 'center',
+      originY: 'center',
+      scaleX: coverScale,
+      scaleY: coverScale,
+    });
+    ensureObjectMetadata(img, params.layerName || 'AI Generated Image');
+    offscreen.add(img);
+    offscreen.renderAll();
+
+    const canvasJson = serializeCanvasState(offscreen);
+    const thumbnailDataUrl = await generateThumbnailDataUrl(
+      canvasJson,
+      bgConfig,
+      params.width,
+      params.height
+    );
+
+    return {
+      document: {
+        projectId: params.projectId,
+        canvasJson,
+        background: bgConfig,
+        width: params.width,
+        height: params.height,
+        thumbnailDataUrl,
+        updatedAt: new Date().toISOString(),
+      },
+      thumbnailDataUrl,
+      backdropColor: '#18181B',
     };
   } finally {
     await offscreen.dispose();
@@ -637,7 +874,7 @@ export async function applyAIEditPlanToCanvas(
   }
 
   for (const el of plan.addElements ?? []) {
-    const newObj = createFabricObjectFromAISpec(el, width, height);
+    const newObj = await createFabricObjectFromAISpecAsync(el, width, height);
     canvas.add(newObj);
     addedCount += 1;
   }

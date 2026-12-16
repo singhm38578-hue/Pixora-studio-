@@ -48,6 +48,7 @@ export function AccountScreen() {
     userProfile,
     signingIn,
     authError,
+    isEmbeddedPreview,
     clearAuthError,
     quotaSummary,
     recentUsageLogs,
@@ -56,6 +57,7 @@ export function AccountScreen() {
     userFeedback,
     pendingReferralCode,
     signInWithGoogle,
+    signInWithGoogleRedirect,
     signOutUser,
     updateProfilePreferences,
     submitUserFeedback,
@@ -240,15 +242,27 @@ export function AccountScreen() {
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={signingIn || !firebaseConfigured}
-            onClick={() => void signInWithGoogle()}
-            className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 text-white text-sm font-medium px-5 py-3 transition-colors"
-          >
-            <LogIn className="h-4 w-4" />
-            {signingIn ? 'Opening Google Sign-In...' : 'Continue with Google'}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={signingIn || !firebaseConfigured}
+              onClick={() => void signInWithGoogle()}
+              className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 text-white text-sm font-medium px-5 py-3 transition-colors"
+            >
+              <LogIn className="h-4 w-4" />
+              {signingIn ? 'Opening Google Sign-In...' : 'Continue with Google'}
+            </button>
+            {authError && !isEmbeddedPreview && firebaseConfigured && (
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => void signInWithGoogleRedirect()}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 disabled:opacity-60 text-neutral-800 dark:text-neutral-100 text-sm font-medium px-4 py-3 transition-colors"
+              >
+                Use Redirect Sign-In
+              </button>
+            )}
+          </div>
 
           <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 flex flex-wrap gap-4 text-xs text-neutral-500 dark:text-neutral-400">
             <button
@@ -280,6 +294,21 @@ export function AccountScreen() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-10">
+      {authError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2"
+        >
+          <span>{authError}</span>
+          <button
+            type="button"
+            onClick={clearAuthError}
+            className="underline font-medium shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">

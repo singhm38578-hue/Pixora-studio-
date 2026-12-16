@@ -1,8 +1,10 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  browserSessionPersistence,
   getAuth,
   GoogleAuthProvider,
+  inMemoryPersistence,
   setPersistence,
   type Auth,
 } from 'firebase/auth';
@@ -12,6 +14,7 @@ import {
   getFirestore,
   type Firestore,
 } from 'firebase/firestore';
+import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
 export interface PublicFirebaseEnvConfig {
   apiKey: string;
@@ -49,19 +52,41 @@ const REQUIRED_ENV_PAIRS: Array<{
   { envKey: 'VITE_FIREBASE_APP_ID', field: 'appId' },
 ];
 
-function sanitizeEnvValue(raw: unknown): string {
+function sanitizeEnvValue(raw: unknown, envKey?: string): string {
   if (typeof raw !== 'string') return '';
-  const trimmed = raw.trim();
+  let value = raw.trim();
+  if (!value) return '';
+
+  // Safely strip accidental copy-paste wrappers from Firebase Console JS snippets
+  // (e.g. `"AIza...",`, `'AIza...',`, `AIza...,`, or surrounding whitespace/semicolons).
+  for (let i = 0; i < 3; i += 1) {
+    const prev = value;
+    value = value.trim().replace(/[,;]+$/, '').trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'")) ||
+      (value.startsWith('`') && value.endsWith('`'))
+    ) {
+      value = value.slice(1, -1).trim();
+    }
+    if (value === prev) break;
+  }
+
   if (
-    !trimmed ||
-    trimmed.startsWith('MY_FIREBASE_') ||
-    trimmed.startsWith('YOUR_FIREBASE_') ||
-    trimmed === 'undefined' ||
-    trimmed === 'null'
+    !value ||
+    value.startsWith('MY_FIREBASE_') ||
+    value.startsWith('YOUR_FIREBASE_') ||
+    value === 'undefined' ||
+    value === 'null'
   ) {
     return '';
   }
-  return trimmed;
+
+  if (envKey === 'VITE_FIREBASE_API_KEY' && /[\s,"'`]/.test(value)) {
+    return '';
+  }
+
+  return value;
 }
 
 function readRuntimeInjectedConfig(): Partial<PublicFirebaseEnvConfig> | null {
@@ -83,8 +108,8 @@ function resolveFirebaseConfig(): {
   let usedRuntime = false;
 
   for (const { envKey, field } of REQUIRED_ENV_PAIRS) {
-    const fromVite = sanitizeEnvValue(viteEnv[envKey]);
-    const fromRuntime = sanitizeEnvValue(runtimeCfg?.[field]);
+    const fromVite = sanitizeEnvValue(viteEnv[envKey], envKey);
+    const fromRuntime = sanitizeEnvValue(runtimeCfg?.[field], envKey);
     if (fromVite) {
       resolved[field] = fromVite;
       usedVite = true;
@@ -149,6 +174,7 @@ export const isFirebaseConfigured: boolean = resolvedFirebase.status.configured;
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
+let storageInstance: FirebaseStorage | null = null;
 
 if (resolvedFirebase.config) {
   const cfg = resolvedFirebase.config;
@@ -170,19 +196,44 @@ if (resolvedFirebase.config) {
       : getFirestore(appInstance, cfg.databaseId);
 
   authInstance = getAuth(appInstance);
-
-  if (typeof window !== 'undefined') {
-    void setPersistence(authInstance, browserLocalPersistence).catch((err) => {
-      console.warn('Firebase Auth persistence fallback active:', err);
-    });
-  }
+  storageInstance = getStorage(appInstance);
 }
 
 export const app: FirebaseApp | null = appInstance;
 export const db: Firestore | null = dbInstance;
 export const auth: Auth | null = authInstance;
+export const storage: FirebaseStorage | null = storageInstance;
+
+let persistenceReadyPromise: Promise<void> | null = null;
+
+/**
+ * Ensures Firebase Auth persistence is configured once before popup/redirect sign-in
+ * or session restoration. Falls back gracefully on browsers with restricted storage.
+ */
+export function ensureAuthPersistenceReady(): Promise<void> {
+  if (!authInstance || typeof window === 'undefined') {
+    return Promise.resolve();
+  }
+  if (persistenceReadyPromise) {
+    return persistenceReadyPromise;
+  }
+  const activeAuth = authInstance;
+  persistenceReadyPromise = setPersistence(activeAuth, browserLocalPersistence)
+    .catch(() => setPersistence(activeAuth, browserSessionPersistence))
+    .catch(() => setPersistence(activeAuth, inMemoryPersistence))
+    .catch(() => {
+      // Proceed with default Firebase Auth persistence if all explicit overrides fail
+    });
+  return persistenceReadyPromise;
+}
+
+if (typeof window !== 'undefined' && authInstance) {
+  void ensureAuthPersistenceReady();
+}
 
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
@@ -251,6 +302,7 @@ export async function getAuthHeaders(options?: {
 }): Promise<Record<string, string>> {
   if (!auth) return {};
   try {
+    await ensureAuthPersistenceReady();
     if (typeof auth.authStateReady === 'function') {
       await auth.authStateReady();
     }

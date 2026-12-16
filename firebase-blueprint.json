@@ -314,6 +314,8 @@
             "ai_edit",
             "ai_quality",
             "ai_resize",
+            "ai_writer",
+            "ai_design_check",
             "export_png",
             "export_jpg",
             "project_create",
@@ -411,6 +413,72 @@
         }
       },
       "required": ["uid", "email", "grantedAt"]
+    },
+    "BrandProfile": {
+      "title": "BrandProfile",
+      "description": "Reusable per-user brand identity profile (colors, fonts, tagline, business description, and logo).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "tagline": { "type": "string", "maxLength": 180 },
+        "businessDescription": { "type": "string", "maxLength": 600 },
+        "primaryColor": { "type": "string", "maxLength": 24 },
+        "secondaryColor": { "type": "string", "maxLength": 24 },
+        "accentColor": { "type": "string", "maxLength": 24 },
+        "headingFont": { "type": "string", "maxLength": 80 },
+        "bodyFont": { "type": "string", "maxLength": 80 }
+      },
+      "required": ["id", "name", "primaryColor", "secondaryColor", "headingFont", "bodyFont"]
+    },
+    "SocialPostPlan": {
+      "title": "SocialPostPlan",
+      "description": "Per-user planned social media post linked optionally to a PIXORA design.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "platform": { "type": "string", "enum": ["instagram-post", "instagram-story", "facebook", "youtube", "whatsapp-status", "linkedin"] },
+        "scheduledDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["draft", "planned", "published", "cancelled"] },
+        "linkedProjectId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "title", "platform", "scheduledDate", "status"]
+    },
+    "LibraryFolder": {
+      "title": "LibraryFolder",
+      "description": "Per-user Creative Cloud Library folder.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 }
+      },
+      "required": ["id", "name"]
+    },
+    "LibraryAssetMetadata": {
+      "title": "LibraryAssetMetadata",
+      "description": "Per-user Creative Cloud Library metadata record paired with Firebase Storage object.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "enum": ["uploaded", "logos", "backgrounds", "saved"] },
+        "storagePath": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["id", "ownerId", "name", "category"]
+    },
+    "TeamWorkspace": {
+      "title": "TeamWorkspace",
+      "description": "Isolated team workspace enforcing Owner, Admin, Editor, and Viewer RBAC.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "ownerUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "name", "ownerUid"]
     }
   },
   "firestore": {
@@ -445,6 +513,26 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRole" },
       "description": "Server-managed admin metadata registry; client writes always denied; authorization uses Firebase Auth custom claims."
+    },
+    "/users/{userId}/brandProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/BrandProfile" },
+      "description": "Per-user Brand Workspace profiles isolated strictly to owner."
+    },
+    "/users/{userId}/socialPosts/{postId}": {
+      "schema": { "$ref": "#/entities/SocialPostPlan" },
+      "description": "Per-user Social Media Planner posts isolated strictly to owner."
+    },
+    "/users/{userId}/libraryFolders/{folderId}": {
+      "schema": { "$ref": "#/entities/LibraryFolder" },
+      "description": "Per-user Creative Cloud Library folders isolated strictly to owner."
+    },
+    "/users/{userId}/libraryAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/LibraryAssetMetadata" },
+      "description": "Per-user Creative Cloud Library metadata paired with Firebase Storage objects under users/{uid}/library/."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/TeamWorkspace" },
+      "description": "Isolated team workspaces with subcollections members, invites, and projects governed by strict server & Firestore RBAC."
     }
   }
 }

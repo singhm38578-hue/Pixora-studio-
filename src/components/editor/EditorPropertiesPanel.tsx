@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -10,7 +9,9 @@ import {
   Crop,
   Italic,
   Lock,
+  Maximize,
   Maximize2,
+  Minimize,
   Replace,
   Trash2,
   Unlock,
@@ -50,6 +51,7 @@ export interface SelectedElementSnapshot {
   placeholderHint?: string;
   // Image properties
   cropPreset?: ImageCropPreset;
+  imageFit?: 'cover' | 'contain';
 }
 
 interface EditorPropertiesPanelProps {
@@ -59,8 +61,8 @@ interface EditorPropertiesPanelProps {
   aspectRatio: string;
   onUpdateProp: (patch: Record<string, unknown>) => void;
   onUpdateDimensions: (nextW: number, nextH: number) => void;
-  onReplaceImageFile: (file: File) => void;
-  onFillPlaceholderFile: (file: File) => void;
+  onOpenUploadPhotoModal: (mode: 'fill-placeholder' | 'replace-image') => void;
+  onSetImageFitMode: (mode: 'cover' | 'contain') => void;
   onApplyCropPreset: (preset: ImageCropPreset) => void;
   onFitImageToCanvas: () => void;
   onAlignSelection: (edge: 'left' | 'center-x' | 'right' | 'top' | 'center-y' | 'bottom') => void;
@@ -99,8 +101,8 @@ export function EditorPropertiesPanel({
   aspectRatio,
   onUpdateProp,
   onUpdateDimensions,
-  onReplaceImageFile,
-  onFillPlaceholderFile,
+  onOpenUploadPhotoModal,
+  onSetImageFitMode,
   onApplyCropPreset,
   onFitImageToCanvas,
   onAlignSelection,
@@ -110,8 +112,6 @@ export function EditorPropertiesPanel({
   onToggleLock,
   onDelete,
 }: EditorPropertiesPanelProps) {
-  const replaceInputRef = useRef<HTMLInputElement | null>(null);
-  const placeholderInputRef = useRef<HTMLInputElement | null>(null);
 
   if (selection.type === 'none') {
     return (
@@ -471,32 +471,21 @@ export function EditorPropertiesPanel({
       {(selection.type === 'shape' || selection.type === 'line') && (
         <div className="space-y-3.5">
           {selection.isImagePlaceholder && (
-            <div className="space-y-2 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/70 p-3 dark:border-[#8B5CF6]/35 dark:bg-[#7C3AED]/12">
-              <p className="text-xs font-medium text-[#18181B] dark:text-[#F4F4F5]">
-                Editable Photo Frame
+            <div className="space-y-2.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/70 p-3 dark:border-[#8B5CF6]/35 dark:bg-[#7C3AED]/12">
+              <p className="text-xs font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+                Customer Photo Frame
               </p>
               <p className="text-[11px] leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
-                {selection.placeholderHint || 'Upload your own photo to replace this frame cleanly.'}
+                {selection.placeholderHint || 'Upload from Gallery or Camera with live preview before inserting.'}
               </p>
-              <input
-                ref={placeholderInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                className="hidden"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) onFillPlaceholderFile(file);
-                  event.target.value = '';
-                }}
-              />
               <button
                 type="button"
                 disabled={selection.locked}
-                onClick={() => placeholderInputRef.current?.click()}
-                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#6D28D9] px-3 text-xs font-medium text-white transition-studio hover:bg-[#5B21B6] disabled:opacity-50 dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
+                onClick={() => onOpenUploadPhotoModal('fill-placeholder')}
+                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#6D28D9] px-3 text-xs font-medium text-white transition-studio hover:bg-[#5B21B6] disabled:opacity-50 dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
               >
                 <Upload className="h-3.5 w-3.5" />
-                Upload Photo into Frame
+                Upload Your Photo
               </button>
             </div>
           )}
@@ -611,32 +600,67 @@ export function EditorPropertiesPanel({
             <button
               type="button"
               disabled={selection.locked}
-              onClick={() => replaceInputRef.current?.click()}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-2.5 text-xs font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] disabled:opacity-50 dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#F4F4F5]"
+              onClick={() => onOpenUploadPhotoModal('replace-image')}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#6D28D9] px-2.5 text-xs font-medium text-white transition-studio hover:bg-[#5B21B6] disabled:opacity-50 dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
             >
-              <Replace className="h-3.5 w-3.5" />
-              Replace
+              <Replace className="h-3.5 w-3.5 shrink-0" />
+              <span>Replace Photo</span>
             </button>
             <button
               type="button"
               disabled={selection.locked}
-              onClick={onFitImageToCanvas}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-2.5 text-xs font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] disabled:opacity-50 dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#F4F4F5]"
+              onClick={onDelete}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 text-xs font-medium text-[#DC2626] transition-studio hover:bg-red-100 disabled:opacity-50 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
             >
-              <Maximize2 className="h-3.5 w-3.5" />
-              Fit Canvas
+              <Trash2 className="h-3.5 w-3.5 shrink-0" />
+              <span>Remove</span>
             </button>
-            <input
-              ref={replaceInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) onReplaceImageFile(file);
-                event.target.value = '';
-              }}
-            />
+          </div>
+
+          {/* Fill Frame vs Fit Inside Controls */}
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-medium text-[#52525B] dark:text-[#B4B4C0]">
+              Image Fit &amp; Fill
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={selection.locked}
+                onClick={() => onSetImageFitMode('cover')}
+                aria-pressed={(selection.imageFit ?? 'cover') === 'cover'}
+                className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-studio ${
+                  (selection.imageFit ?? 'cover') === 'cover'
+                    ? 'border-[#6D28D9] bg-[#F5F3FF] text-[#5B21B6] dark:border-[#8B5CF6] dark:bg-[#7C3AED]/15 dark:text-[#C4B5FD]'
+                    : 'border-[#E4E4E8] bg-white text-[#52525B] hover:text-[#18181B] dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#B4B4C0]'
+                }`}
+              >
+                <Maximize className="h-3 w-3 shrink-0" />
+                <span>Fill (Cover)</span>
+              </button>
+              <button
+                type="button"
+                disabled={selection.locked}
+                onClick={() => onSetImageFitMode('contain')}
+                aria-pressed={selection.imageFit === 'contain'}
+                className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-studio ${
+                  selection.imageFit === 'contain'
+                    ? 'border-[#6D28D9] bg-[#F5F3FF] text-[#5B21B6] dark:border-[#8B5CF6] dark:bg-[#7C3AED]/15 dark:text-[#C4B5FD]'
+                    : 'border-[#E4E4E8] bg-white text-[#52525B] hover:text-[#18181B] dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#B4B4C0]'
+                }`}
+              >
+                <Minimize className="h-3 w-3 shrink-0" />
+                <span>Fit (Contain)</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={selection.locked}
+              onClick={onFitImageToCanvas}
+              className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-2.5 text-[11px] font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] disabled:opacity-50 dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#F4F4F5]"
+            >
+              <Maximize2 className="h-3 w-3 shrink-0" />
+              <span>Fill Full Canvas</span>
+            </button>
           </div>
 
           <div className="space-y-2">
@@ -653,7 +677,7 @@ export function EditorPropertiesPanel({
                     type="button"
                     disabled={selection.locked}
                     onClick={() => onApplyCropPreset(crop.id)}
-                    className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-studio ${
+                    className={`min-h-[34px] rounded-lg border px-2 py-1 text-[11px] font-medium transition-studio ${
                       active
                         ? 'border-[#6D28D9] bg-[#F5F3FF] text-[#5B21B6] dark:border-[#8B5CF6] dark:bg-[#7C3AED]/15 dark:text-[#C4B5FD]'
                         : 'border-[#E4E4E8] bg-white text-[#52525B] hover:text-[#18181B] dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#B4B4C0]'
@@ -664,6 +688,9 @@ export function EditorPropertiesPanel({
                 );
               })}
             </div>
+            <p className="text-[10px] leading-relaxed text-[#71717A] dark:text-[#8A8A98]">
+              Drag corners on canvas to resize proportionally without distortion.
+            </p>
           </div>
         </div>
       )}

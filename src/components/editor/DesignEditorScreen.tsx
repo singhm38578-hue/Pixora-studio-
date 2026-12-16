@@ -15,6 +15,7 @@ import {
   Sparkles,
   Type,
   Undo2,
+  Upload,
   X,
   ZoomIn,
   ZoomOut,
@@ -55,11 +56,14 @@ import {
   ensureObjectMetadata,
   extractLayers,
   findObjectByPixoraId,
+  fitImageIntoFrame,
   generateThumbnailDataUrl,
   getSelectedObjectsList,
+  lockImageAspectControls,
   renderDesignForExport,
   replaceImageSource,
   serializeCanvasState,
+  setImageFitMode,
   triggerImageDownload,
   validateImageUploadFile,
   type PixoraFabricObject,
@@ -78,6 +82,10 @@ import type {
   StarterTemplate,
 } from '../../types/workspace';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import {
+  CustomerPhotoUploadModal,
+  type CustomerPhotoSelection,
+} from '../ui/CustomerPhotoUploadModal';
 import { EditorAIToolsPanel } from './EditorAIToolsPanel';
 import { EditorLeftPanel } from './EditorLeftPanel';
 import {
@@ -85,6 +93,24 @@ import {
   type SelectedElementSnapshot,
 } from './EditorPropertiesPanel';
 import { ExportModal } from './ExportModal';
+
+interface PlaceholderOverlayBox {
+  id: string;
+  name: string;
+  hint: string;
+  leftPct: number;
+  topPct: number;
+  widthPct: number;
+  heightPct: number;
+  aspectRatio: number;
+}
+
+interface EditorPhotoModalState {
+  mode: 'fill-placeholder' | 'replace-image' | 'add-new';
+  targetId?: string;
+  frameAspectRatio: number;
+  initialFitMode: 'cover' | 'contain';
+}
 
 interface HistoryEntry {
   canvasJson: Record<string, unknown>;
@@ -189,6 +215,8 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
   const [exportOpen, setExportOpen] = useState(false);
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<StarterTemplate | null>(null);
+  const [placeholderOverlays, setPlaceholderOverlays] = useState<PlaceholderOverlayBox[]>([]);
+  const [photoModal, setPhotoModal] = useState<EditorPhotoModalState | null>(null);
 
   useEffect(() => {
     setDesignTitle(project.title);
@@ -278,6 +306,7 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
       isImagePlaceholder: meta.pixoraRole === 'image-placeholder',
       placeholderHint: meta.pixoraPlaceholderHint,
       cropPreset: isImage ? meta.pixoraCropPreset ?? 'original' : undefined,
+      imageFit: isImage ? meta.pixoraImageFit ?? 'cover' : undefined,
     });
   }, []);
 
@@ -285,7 +314,30 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
     const canvas = fabricRef.current;
     if (!canvas) return;
     setLayers(extractLayers(canvas));
-  }, []);
+
+    const safeW = Math.max(1, project.width);
+    const safeH = Math.max(1, project.height);
+    const nextOverlays: PlaceholderOverlayBox[] = [];
+    for (const rawObj of canvas.getObjects()) {
+      const meta = ensureObjectMetadata(rawObj);
+      if (meta.pixoraRole === 'image-placeholder' && rawObj.visible !== false) {
+        const bounds = rawObj.getBoundingRect();
+        if (bounds.width >= 32 && bounds.height >= 32) {
+          nextOverlays.push({
+            id: meta.pixoraId!,
+            name: meta.pixoraName || 'Photo Frame',
+            hint: meta.pixoraPlaceholderHint || 'Upload your photo',
+            leftPct: Math.max(0, Math.min(95, (bounds.left / safeW) * 100)),
+            topPct: Math.max(0, Math.min(95, (bounds.top / safeH) * 100)),
+            widthPct: Math.max(8, Math.min(100, (bounds.width / safeW) * 100)),
+            heightPct: Math.max(8, Math.min(100, (bounds.height / safeH) * 100)),
+            aspectRatio: bounds.width / Math.max(1, bounds.height),
+          });
+        }
+      }
+    }
+    setPlaceholderOverlays(nextOverlays);
+  }, [project.width, project.height]);
 
   const updateHistoryFlags = useCallback(() => {
     setCanUndo(historyIndexRef.current > 0);
@@ -471,6 +523,9 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
           if (disposed) return;
           canvas.getObjects().forEach((obj) => {
             const meta = ensureObjectMetadata(obj);
+            if (obj instanceof FabricImage) {
+              lockImageAspectControls(obj);
+            }
             if (meta.pixoraLocked) {
               applyLockState(obj, true);
             }
@@ -612,6 +667,9 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
       await canvas.loadFromJSON(recoveryDraft.canvasJson);
       canvas.getObjects().forEach((obj) => {
         const meta = ensureObjectMetadata(obj);
+        if (obj instanceof FabricImage) {
+          lockImageAspectControls(obj);
+        }
         if (meta.pixoraLocked) {
           applyLockState(obj, true);
         }
@@ -654,6 +712,9 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
         await canvas.loadFromJSON(entry.canvasJson);
         canvas.getObjects().forEach((obj) => {
           const meta = ensureObjectMetadata(obj);
+          if (obj instanceof FabricImage) {
+            lockImageAspectControls(obj);
+          }
           if (meta.pixoraLocked) {
             applyLockState(obj, true);
           }
@@ -982,6 +1043,17 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
     const baseH = active.height || 1;
     if (active instanceof Textbox) {
       active.set({ width: Math.max(40, nextW), scaleX: 1, scaleY: 1 });
+    } else if (active instanceof FabricImage) {
+      const currW = Math.round(active.getScaledWidth());
+      const uniform =
+        Math.abs(nextW - currW) >= 1
+          ? Math.max(0.05, nextW / baseW)
+          : Math.max(0.05, nextH / baseH);
+      active.set({ scaleX: uniform, scaleY: uniform });
+      const meta = active as PixoraFabricObject;
+      meta.pixoraFrameW = Math.round(baseW * uniform);
+      meta.pixoraFrameH = Math.round(baseH * uniform);
+      lockImageAspectControls(active);
     } else {
       active.set({
         scaleX: Math.max(0.05, nextW / baseW),
@@ -993,94 +1065,162 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
     scheduleHistoryCommit();
   };
 
-  const handleReplaceImageFile = async (file: File) => {
+  const handleOpenPhotoModal = (
+    mode: 'fill-placeholder' | 'replace-image' | 'add-new',
+    targetId?: string
+  ) => {
     const canvas = fabricRef.current;
-    const active = canvas?.getActiveObject();
-    if (!canvas || !(active instanceof FabricImage)) return;
+    let frameAspectRatio = 1;
+    let initialFitMode: 'cover' | 'contain' = 'cover';
 
-    const validation = validateImageUploadFile(file);
-    if (!validation.ok) {
-      pushToast({ title: 'Invalid image', description: validation.error, tone: 'warning' });
-      return;
+    if (canvas && mode !== 'add-new') {
+      const target = targetId
+        ? findObjectByPixoraId(canvas, targetId)
+        : (canvas.getActiveObject() as PixoraFabricObject | null);
+      if (target && !(target instanceof ActiveSelection)) {
+        const bounds = target.getBoundingRect();
+        if (bounds.width > 0 && bounds.height > 0) {
+          frameAspectRatio = bounds.width / bounds.height;
+        }
+        if (target.pixoraImageFit === 'contain') {
+          initialFitMode = 'contain';
+        }
+      }
     }
 
-    try {
-      const processed = await processImageFile(file, 1400);
-      await replaceImageSource(active, processed.dataUrl);
-      canvas.requestRenderAll();
-      commitHistorySnapshot(true);
-      pushToast({ title: 'Image replaced', description: file.name, tone: 'success' });
-    } catch (err) {
-      pushToast({
-        title: 'Replace failed',
-        description: err instanceof Error ? err.message : 'Unable to replace image.',
-        tone: 'warning',
-      });
-    }
+    setPhotoModal({
+      mode,
+      targetId,
+      frameAspectRatio,
+      initialFitMode,
+    });
   };
 
-  const handleFillPlaceholderFile = async (file: File) => {
+  const handleConfirmPhotoModal = async (photo: CustomerPhotoSelection) => {
     const canvas = fabricRef.current;
-    const active = canvas?.getActiveObject();
-    if (!canvas || !active || active instanceof ActiveSelection) return;
+    if (!canvas || !photoModal) return;
 
-    const validation = validateImageUploadFile(file);
-    if (!validation.ok) {
-      pushToast({ title: 'Invalid image', description: validation.error, tone: 'warning' });
-      return;
-    }
+    const baseName = photo.name.replace(/\.[^/.]+$/, '') || 'Uploaded Photo';
 
-    try {
-      const processed = await processImageFile(file, 1400);
-      const baseName = file.name.replace(/\.[^/.]+$/, '');
-      const frameRect = active.getBoundingRect();
-      const stackIndex = canvas.getObjects().indexOf(active);
-
+    if (photoModal.mode === 'add-new') {
       const img = await createImageElementFromUrl(
-        processed.dataUrl,
+        photo.dataUrl,
         project.width,
         project.height,
         baseName
       );
-
-      const naturalW = Math.max(1, img.width || 1);
-      const naturalH = Math.max(1, img.height || 1);
-      const fitScale = Math.min(frameRect.width / naturalW, frameRect.height / naturalH);
-
-      img.set({
-        originX: 'center',
-        originY: 'center',
-        left: frameRect.left + frameRect.width / 2,
-        top: frameRect.top + frameRect.height / 2,
-        scaleX: Math.max(0.05, fitScale),
-        scaleY: Math.max(0.05, fitScale),
-      });
-      img.setCoords();
-
-      canvas.remove(active);
-      canvas.insertAt(Math.max(0, stackIndex), img);
+      if (photo.fitMode === 'cover') {
+        const targetW = Math.round(project.width * 0.65);
+        const targetH = Math.round(project.height * 0.65);
+        fitImageIntoFrame(img, targetW, targetH, { fit: 'cover' });
+        img.set({
+          originX: 'center',
+          originY: 'center',
+          left: Math.round(project.width / 2),
+          top: Math.round(project.height / 2),
+        });
+        img.setCoords();
+      }
+      canvas.add(img);
       canvas.setActiveObject(img);
+      canvas.requestRenderAll();
+      commitHistorySnapshot(true);
+      setMobileSheet(null);
+
+      addImageAsset({
+        name: baseName,
+        category: 'uploaded',
+        dataUrl: photo.dataUrl,
+        width: photo.width,
+        height: photo.height,
+        sizeBytes: photo.sizeBytes,
+        mimeType: photo.mimeType,
+      });
+
+      pushToast({ title: 'Photo added to canvas', description: baseName, tone: 'success' });
+      return;
+    }
+
+    const target = photoModal.targetId
+      ? findObjectByPixoraId(canvas, photoModal.targetId)
+      : (canvas.getActiveObject() as PixoraFabricObject | null);
+
+    if (!target || target instanceof ActiveSelection) return;
+
+    if (photoModal.mode === 'replace-image' && target instanceof FabricImage) {
+      await replaceImageSource(target, photo.dataUrl, { fit: photo.fitMode });
+      (target as PixoraFabricObject).pixoraName = baseName.slice(0, 32);
+      canvas.setActiveObject(target);
       canvas.requestRenderAll();
       commitHistorySnapshot(true);
 
       addImageAsset({
         name: baseName,
         category: 'uploaded',
-        dataUrl: processed.dataUrl,
-        width: processed.width,
-        height: processed.height,
-        sizeBytes: processed.sizeBytes,
-        mimeType: processed.mimeType,
+        dataUrl: photo.dataUrl,
+        width: photo.width,
+        height: photo.height,
+        sizeBytes: photo.sizeBytes,
+        mimeType: photo.mimeType,
       });
 
-      pushToast({ title: 'Photo added to frame', description: baseName, tone: 'success' });
-    } catch (err) {
-      pushToast({
-        title: 'Photo upload failed',
-        description: err instanceof Error ? err.message : 'Unable to load image into frame.',
-        tone: 'warning',
-      });
+      pushToast({ title: 'Photo replaced', description: baseName, tone: 'success' });
+      return;
     }
+
+    // Fill placeholder frame cleanly in-place
+    const frameRect = target.getBoundingRect();
+    const stackIndex = canvas.getObjects().indexOf(target);
+    const frameRadius =
+      target instanceof Rect ? Math.round((target.rx ?? 0) * Math.max(0.1, target.scaleX ?? 1)) : 0;
+
+    const img = await createImageElementFromUrl(
+      photo.dataUrl,
+      project.width,
+      project.height,
+      baseName
+    );
+
+    fitImageIntoFrame(img, frameRect.width, frameRect.height, {
+      borderRadius: frameRadius,
+      fit: photo.fitMode,
+    });
+
+    img.set({
+      originX: 'center',
+      originY: 'center',
+      left: frameRect.left + frameRect.width / 2,
+      top: frameRect.top + frameRect.height / 2,
+    });
+    img.setCoords();
+
+    canvas.remove(target);
+    canvas.insertAt(Math.max(0, stackIndex), img);
+    canvas.setActiveObject(img);
+    canvas.requestRenderAll();
+    commitHistorySnapshot(true);
+    setMobileSheet(null);
+
+    addImageAsset({
+      name: baseName,
+      category: 'uploaded',
+      dataUrl: photo.dataUrl,
+      width: photo.width,
+      height: photo.height,
+      sizeBytes: photo.sizeBytes,
+      mimeType: photo.mimeType,
+    });
+
+    pushToast({ title: 'Photo inserted into frame', description: baseName, tone: 'success' });
+  };
+
+  const handleSetImageFitMode = (mode: 'cover' | 'contain') => {
+    const canvas = fabricRef.current;
+    const active = canvas?.getActiveObject();
+    if (!canvas || !(active instanceof FabricImage)) return;
+    setImageFitMode(active, mode);
+    canvas.requestRenderAll();
+    commitHistorySnapshot(true);
   };
 
   const handleApplyCropPreset = (preset: ImageCropPreset) => {
@@ -1703,6 +1843,7 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
         onAddText={handleAddText}
         onAddShape={handleAddShape}
         onUploadImageFile={(file) => void handleUploadImageFile(file)}
+        onOpenUploadPhotoModal={() => handleOpenPhotoModal('add-new')}
         onInsertImageUrl={(url, name) => void handleInsertImageUrl(url, name)}
         onUpdateBackground={(next) => void handleUpdateBackground(next)}
         onUploadBackgroundFile={(file) => void handleUploadBackgroundFile(file)}
@@ -1727,8 +1868,8 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
       aspectRatio={project.aspectRatio}
       onUpdateProp={handleUpdateProp}
       onUpdateDimensions={handleUpdateDimensions}
-      onReplaceImageFile={(file) => void handleReplaceImageFile(file)}
-      onFillPlaceholderFile={(file) => void handleFillPlaceholderFile(file)}
+      onOpenUploadPhotoModal={(mode) => handleOpenPhotoModal(mode, selection.id)}
+      onSetImageFitMode={handleSetImageFitMode}
       onApplyCropPreset={handleApplyCropPreset}
       onFitImageToCanvas={handleFitImageToCanvas}
       onAlignSelection={handleAlignSelection}
@@ -1745,19 +1886,19 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#FAFAFB] text-[#18181B] dark:bg-[#0D0D11] dark:text-[#F4F4F5]">
       {/* Top Toolbar */}
-      <header className="z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#E4E4E8] bg-white px-3 lg:px-4 dark:border-[#272732] dark:bg-[#15151B]">
-        <div className="flex min-w-0 items-center gap-2">
+      <header className="z-20 flex h-14 shrink-0 items-center justify-between gap-1.5 border-b border-[#E4E4E8] bg-white px-2.5 sm:gap-2 sm:px-3 lg:px-4 dark:border-[#272732] dark:bg-[#15151B]">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={handleRequestBack}
             aria-label="Back to workspace"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-2.5 text-xs font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] whitespace-nowrap shrink-0 dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#F4F4F5] dark:hover:bg-[#24242F]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-2 text-xs font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] whitespace-nowrap shrink-0 sm:h-9 sm:px-2.5 dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#F4F4F5] dark:hover:bg-[#24242F]"
           >
             <ArrowLeft className="h-4 w-4" />
             <span className="hidden sm:inline">Back</span>
           </button>
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <input
               type="text"
               value={designTitle}
@@ -1773,7 +1914,7 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
                 }
               }}
               aria-label="Design name"
-              className="w-28 truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 font-display text-sm font-semibold text-[#18181B] hover:border-[#E4E4E8] focus:border-[#6D28D9] focus:bg-white sm:w-52 dark:text-[#F4F4F5] dark:hover:border-[#272732] dark:focus:bg-[#1C1C24]"
+              className="w-full max-w-[104px] truncate rounded-md border border-transparent bg-transparent px-1 py-0.5 font-display text-xs font-semibold text-[#18181B] hover:border-[#E4E4E8] focus:border-[#6D28D9] focus:bg-white sm:max-w-[216px] sm:px-1.5 sm:text-sm dark:text-[#F4F4F5] dark:hover:border-[#272732] dark:focus:bg-[#1C1C24]"
             />
             <p className="hidden px-1.5 font-mono-tabular text-[10px] text-[#71717A] sm:block dark:text-[#8A8A98]">
               {project.width} × {project.height} px · {statusText}
@@ -1782,14 +1923,14 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
         </div>
 
         {/* Center: Undo / Redo / Zoom */}
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
           <button
             type="button"
             disabled={!canUndo}
             onClick={handleUndo}
             title="Undo (Ctrl+Z)"
             aria-label="Undo"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52525B] transition-studio hover:bg-[#F4F4F6] hover:text-[#18181B] disabled:opacity-35 dark:text-[#B4B4C0] dark:hover:bg-[#24242F] dark:hover:text-[#F4F4F5]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#52525B] transition-studio hover:bg-[#F4F4F6] hover:text-[#18181B] disabled:opacity-35 sm:h-9 sm:w-9 dark:text-[#B4B4C0] dark:hover:bg-[#24242F] dark:hover:text-[#F4F4F5]"
           >
             <Undo2 className="h-4 w-4" />
           </button>
@@ -1799,7 +1940,7 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
             onClick={handleRedo}
             title="Redo (Ctrl+Shift+Z)"
             aria-label="Redo"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52525B] transition-studio hover:bg-[#F4F4F6] hover:text-[#18181B] disabled:opacity-35 dark:text-[#B4B4C0] dark:hover:bg-[#24242F] dark:hover:text-[#F4F4F5]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#52525B] transition-studio hover:bg-[#F4F4F6] hover:text-[#18181B] disabled:opacity-35 sm:h-9 sm:w-9 dark:text-[#B4B4C0] dark:hover:bg-[#24242F] dark:hover:text-[#F4F4F5]"
           >
             <Redo2 className="h-4 w-4" />
           </button>
@@ -1837,12 +1978,12 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
         </div>
 
         {/* Right: Save & Export */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <button
             type="button"
             disabled={isSaving}
             onClick={() => void handleSaveDesign()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-3 text-xs font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] disabled:opacity-60 whitespace-nowrap shrink-0 dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#F4F4F5] dark:hover:bg-[#24242F]"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E4E4E8] bg-white px-2 text-xs font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] disabled:opacity-60 whitespace-nowrap shrink-0 sm:h-9 sm:gap-1.5 sm:px-3 dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#F4F4F5] dark:hover:bg-[#24242F]"
           >
             <Save className="h-3.5 w-3.5" />
             <span>{isSaving ? 'Saving...' : 'Save'}</span>
@@ -1854,7 +1995,7 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
               flushActiveTextEditing();
               setExportOpen(true);
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-3.5 text-xs font-medium text-white transition-studio hover:bg-[#5B21B6] whitespace-nowrap shrink-0 dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
+            className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#6D28D9] px-2.5 text-xs font-medium text-white transition-studio hover:bg-[#5B21B6] whitespace-nowrap shrink-0 sm:h-9 sm:gap-1.5 sm:px-3.5 dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Export</span>
@@ -1953,8 +2094,40 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
             </div>
           )}
 
-          <div className="touch-none rounded-[2px] shadow-[0_8px_30px_rgba(0,0,0,0.08)] ring-1 ring-black/8 dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)] dark:ring-white/10">
+          <div className="relative touch-none rounded-[2px] shadow-[0_8px_30px_rgba(0,0,0,0.08)] ring-1 ring-black/8 dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)] dark:ring-white/10">
             <canvas ref={canvasElRef} />
+
+            {/* Interactive "Upload Your Photo" Overlay over Empty Generated Image Areas (excluded from export) */}
+            {!isLoadingCanvas && placeholderOverlays.length > 0 && (
+              <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                {placeholderOverlays.map((ov) => (
+                  <div
+                    key={ov.id}
+                    style={{
+                      left: `${ov.leftPct}%`,
+                      top: `${ov.topPct}%`,
+                      width: `${ov.widthPct}%`,
+                      height: `${ov.heightPct}%`,
+                    }}
+                    className="absolute flex items-center justify-center p-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleOpenPhotoModal('fill-placeholder', ov.id)}
+                      className="pointer-events-auto inline-flex min-h-[40px] max-w-full flex-col items-center justify-center gap-1 rounded-xl border border-white/30 bg-[#18181B]/85 px-3.5 py-2 text-center text-white shadow-lg backdrop-blur-xs transition-studio hover:scale-[1.03] hover:bg-[#6D28D9]"
+                    >
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap">
+                        <Upload className="h-3.5 w-3.5 shrink-0" />
+                        Upload Your Photo
+                      </span>
+                      <span className="hidden max-w-[180px] truncate text-[10px] text-white/80 sm:block">
+                        Gallery or Camera · Tap to insert
+                      </span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Mobile compact zoom controls */}
@@ -2099,6 +2272,36 @@ export function DesignEditorScreen({ project, onExit }: DesignEditorScreenProps)
           }
           setPendingTemplate(null);
         }}
+      />
+
+      <CustomerPhotoUploadModal
+        open={photoModal !== null}
+        title={
+          photoModal?.mode === 'replace-image'
+            ? 'Replace Photo'
+            : photoModal?.mode === 'fill-placeholder'
+              ? 'Upload Your Photo'
+              : 'Add Photo to Canvas'
+        }
+        subtitle="Choose from Gallery or capture with your Camera. Preview Fill vs Fit before inserting."
+        frameAspectRatio={photoModal?.frameAspectRatio ?? 1}
+        initialFitMode={photoModal?.initialFitMode ?? 'cover'}
+        confirmLabel={
+          photoModal?.mode === 'replace-image'
+            ? 'Replace Photo'
+            : photoModal?.mode === 'fill-placeholder'
+              ? 'Insert Photo into Frame'
+              : 'Add to Canvas'
+        }
+        onClose={() => setPhotoModal(null)}
+        onRemove={
+          photoModal?.mode === 'replace-image'
+            ? () => {
+                handleDeleteSelected();
+              }
+            : undefined
+        }
+        onConfirm={handleConfirmPhotoModal}
       />
     </div>
   );

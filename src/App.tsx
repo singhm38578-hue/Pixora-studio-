@@ -31,6 +31,31 @@ const BrandWorkspaceScreen = lazy(() =>
     default: m.BrandWorkspaceScreen,
   }))
 );
+const AIContentWriterScreen = lazy(() =>
+  import('./components/screens/AIContentWriterScreen').then((m) => ({
+    default: m.AIContentWriterScreen,
+  }))
+);
+const BackgroundRemoverScreen = lazy(() =>
+  import('./components/screens/BackgroundRemoverScreen').then((m) => ({
+    default: m.BackgroundRemoverScreen,
+  }))
+);
+const DesignCheckerScreen = lazy(() =>
+  import('./components/screens/DesignCheckerScreen').then((m) => ({
+    default: m.DesignCheckerScreen,
+  }))
+);
+const SocialPlannerScreen = lazy(() =>
+  import('./components/screens/SocialPlannerScreen').then((m) => ({
+    default: m.SocialPlannerScreen,
+  }))
+);
+const TeamWorkspaceScreen = lazy(() =>
+  import('./components/screens/TeamWorkspaceScreen').then((m) => ({
+    default: m.TeamWorkspaceScreen,
+  }))
+);
 const PlansScreen = lazy(() =>
   import('./components/screens/PlansScreen').then((m) => ({ default: m.PlansScreen }))
 );
@@ -114,6 +139,21 @@ function WorkspaceRouter() {
       break;
     case 'brand':
       screen = <BrandWorkspaceScreen />;
+      break;
+    case 'writer':
+      screen = <AIContentWriterScreen />;
+      break;
+    case 'bg-remover':
+      screen = <BackgroundRemoverScreen />;
+      break;
+    case 'design-checker':
+      screen = <DesignCheckerScreen />;
+      break;
+    case 'planner':
+      screen = <SocialPlannerScreen />;
+      break;
+    case 'teams':
+      screen = <TeamWorkspaceScreen />;
       break;
     case 'plans':
       screen = <PlansScreen />;

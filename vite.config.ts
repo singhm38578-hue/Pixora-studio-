@@ -14,11 +14,32 @@ const PUBLIC_FIREBASE_ENV_KEYS = [
   'VITE_FIREBASE_DATABASE_ID',
 ] as const;
 
+function sanitizePublicFirebaseEnv(raw: string | undefined, key: string): string {
+  if (!raw) return '';
+  let val = raw.trim();
+  for (let i = 0; i < 3; i += 1) {
+    const prev = val;
+    val = val.trim().replace(/[,;]+$/, '').trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'")) ||
+      (val.startsWith('`') && val.endsWith('`'))
+    ) {
+      val = val.slice(1, -1).trim();
+    }
+    if (val === prev) break;
+  }
+  if (key === 'VITE_FIREBASE_API_KEY' && /[\s,"'`]/.test(val)) {
+    return '';
+  }
+  return val;
+}
+
 export default defineConfig(({mode}) => {
   const fileEnv = loadEnv(mode, process.cwd(), 'VITE_');
   const firebaseDefines: Record<string, string> = {};
   for (const key of PUBLIC_FIREBASE_ENV_KEYS) {
-    const val = (process.env[key] ?? fileEnv[key] ?? '').trim();
+    const val = sanitizePublicFirebaseEnv(process.env[key] ?? fileEnv[key], key);
     firebaseDefines[`import.meta.env.${key}`] = JSON.stringify(val);
   }
 

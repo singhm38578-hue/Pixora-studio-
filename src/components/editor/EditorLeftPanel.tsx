@@ -44,6 +44,7 @@ interface EditorLeftPanelProps {
   onAddText: (variant: 'heading' | 'subheading' | 'body', customFont?: string, color?: string) => void;
   onAddShape: (kind: ShapeKind) => void;
   onUploadImageFile: (file: File) => void;
+  onOpenUploadPhotoModal?: () => void;
   onInsertImageUrl: (url: string, name: string) => void;
   onUpdateBackground: (next: CanvasBackgroundConfig) => void;
   onUploadBackgroundFile: (file: File) => void;
@@ -109,6 +110,7 @@ export function EditorLeftPanel({
   onAddText,
   onAddShape,
   onUploadImageFile,
+  onOpenUploadPhotoModal,
   onInsertImageUrl,
   onUpdateBackground,
   onUploadBackgroundFile,
@@ -276,17 +278,23 @@ export function EditorLeftPanel({
             Images
           </h2>
           <p className="mt-0.5 text-[11px] text-[#71717A] dark:text-[#8A8A98]">
-            Upload PNG, JPG, WebP, or SVG files (up to 10 MB).
+            Upload JPG, JPEG, PNG, or WebP from Gallery or Camera with live preview (up to 10 MB).
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => imageInputRef.current?.click()}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#6D28D9] px-3.5 py-2.5 text-xs font-medium text-white transition-studio hover:bg-[#5B21B6] dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
+          onClick={() => {
+            if (onOpenUploadPhotoModal) {
+              onOpenUploadPhotoModal();
+            } else {
+              imageInputRef.current?.click();
+            }
+          }}
+          className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-[#6D28D9] px-3.5 py-2.5 text-xs font-medium text-white transition-studio hover:bg-[#5B21B6] dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
         >
           <Upload className="h-3.5 w-3.5" />
-          Upload from Device
+          Upload Your Photo
         </button>
 
         <input
@@ -562,11 +570,12 @@ export function EditorLeftPanel({
               onClick={() => onApplyTemplate(template)}
               className="group flex w-full items-center gap-3 rounded-lg border border-[#E4E4E8] bg-white p-2 text-left transition-studio hover:border-[#6D28D9]/50 dark:border-[#272732] dark:bg-[#1C1C24] dark:hover:border-[#8B5CF6]/50"
             >
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded bg-[#F4F4F6] p-1 dark:bg-[#15151B]">
+              <div className="h-16 w-14 shrink-0 overflow-hidden rounded bg-[#F4F4F6] dark:bg-[#15151B]">
                 <TemplateArtboard
                   template={template}
                   compact
-                  className="max-h-full max-w-full rounded-[2px]"
+                  fillContainer
+                  className="h-full w-full"
                 />
               </div>
               <div className="min-w-0 flex-1">

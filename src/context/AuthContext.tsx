@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -10,11 +12,10 @@ import { requestAccountDeletion } from '../lib/aiClient';
 import {
   auth,
   db,
+  ensureAuthPersistenceReady,
   firebaseConfigStatus,
   getAuthHeaders,
   googleProvider,
-  handleFirestoreError,
-  OperationType,
 } from '../lib/firebase';
 import {
   createFeedbackSubmission,
@@ -48,6 +49,119 @@ import type {
 import type { WorkspaceLanguage } from '../types/workspace';
 
 const PENDING_REF_STORAGE_KEY = 'pixora.pendingReferralCode.v1';
+const PENDING_AUTH_REDIRECT_KEY = 'pixora.authRedirectPending.v1';
+
+function isEmbeddedIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function setPendingRedirectFlag(active: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (active) {
+      window.sessionStorage.setItem(PENDING_AUTH_REDIRECT_KEY, String(Date.now()));
+    } else {
+      window.sessionStorage.removeItem(PENDING_AUTH_REDIRECT_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
+
+function hasPendingRedirectFlag(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(window.sessionStorage.getItem(PENDING_AUTH_REDIRECT_KEY));
+  } catch {
+    return false;
+  }
+}
+
+function formatGoogleAuthError(err: unknown): { code: string; message: string } {
+  const code = (err as { code?: string })?.code || 'auth/unknown';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+  const embedded = isEmbeddedIframe();
+
+  if (code === 'auth/popup-closed-by-user') {
+    return {
+      code,
+      message:
+        'Google Sign-In popup was closed before completing login (auth/popup-closed-by-user). Please try again and complete the sign-in window.',
+    };
+  }
+  if (code === 'auth/cancelled-popup-request') {
+    return {
+      code,
+      message:
+        'A previous sign-in window was superseded (auth/cancelled-popup-request). Please click Continue with Google once and wait for the popup.',
+    };
+  }
+  if (code === 'auth/popup-blocked') {
+    return {
+      code,
+      message: embedded
+        ? 'Your browser blocked the Google Sign-In popup inside this embedded preview (auth/popup-blocked). Allow popups for this site or open PIXORA STUDIO in a standalone browser tab to sign in.'
+        : 'Your browser blocked the Google Sign-In popup (auth/popup-blocked). Switching to redirect sign-in or allow popups for PIXORA STUDIO.',
+    };
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return {
+      code,
+      message: `Domain "${host}" is not authorized in Firebase Authentication (auth/unauthorized-domain). Add "${host}" under Firebase Console -> Authentication -> Settings -> Authorized domains.`,
+    };
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return {
+      code,
+      message:
+        'Google Sign-In provider is disabled in Firebase Authentication (auth/operation-not-allowed). Enable Google under Firebase Console -> Authentication -> Sign-in method.',
+    };
+  }
+  if (code === 'auth/invalid-api-key' || code === 'auth/configuration-not-found') {
+    return {
+      code,
+      message: `Firebase Web App configuration was rejected (${code}). Verify your VITE_FIREBASE_* values match Firebase Console for pixora-studio-5b8dd.`,
+    };
+  }
+  if (code === 'auth/operation-not-supported-in-this-environment' || code === 'auth/web-storage-unsupported') {
+    return {
+      code,
+      message: embedded
+        ? `This browser or embedded view restricted popup/storage access (${code}). Open PIXORA STUDIO directly in Chrome/Safari with cookies enabled and try again.`
+        : `This browser restricted popup/storage access (${code}). Try redirect sign-in or enable cookies/storage for PIXORA STUDIO.`,
+    };
+  }
+  if (code === 'auth/network-request-failed') {
+    return {
+      code,
+      message:
+        'Network error while contacting Google Sign-In (auth/network-request-failed). Check your internet connection and retry.',
+    };
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return {
+      code,
+      message:
+        'An account already exists with this email using a different sign-in provider (auth/account-exists-with-different-credential).',
+    };
+  }
+  if (code === 'auth/internal-error') {
+    return {
+      code,
+      message:
+        'Google Authentication returned an internal error (auth/internal-error). Check OAuth consent screen/authorized domains or retry in a standalone tab.',
+    };
+  }
+  return {
+    code,
+    message: `Google Sign-In failed (${code}). Please retry or open PIXORA STUDIO in a full browser tab.`,
+  };
+}
 
 interface AuthContextValue {
   firebaseConfigured: boolean;
@@ -61,6 +175,8 @@ interface AuthContextValue {
   isAdmin: boolean;
   signingIn: boolean;
   authError: string | null;
+  authErrorCode: string | null;
+  isEmbeddedPreview: boolean;
   clearAuthError: () => void;
 
   quotaSummary: QuotaSummary;
@@ -71,6 +187,7 @@ interface AuthContextValue {
   pendingReferralCode: string | null;
 
   signInWithGoogle: () => Promise<boolean>;
+  signInWithGoogleRedirect: () => Promise<boolean>;
   signOutUser: () => Promise<void>;
   refreshAccountData: () => Promise<void>;
   updateProfilePreferences: (patch: {
@@ -110,6 +227,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
+  const signInInFlightRef = useRef<Promise<boolean> | null>(null);
+  const authSessionSeqRef = useRef(0);
+  const embeddedPreview = useMemo(() => isEmbeddedIframe(), []);
 
   const [recentUsageLogs, setRecentUsageLogs] = useState<UsageEventRecord[]>([]);
   const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
@@ -177,92 +298,169 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const activeDb = db;
     let isMounted = true;
     let unsubProfile: (() => void) | null = null;
+    let unsubAuth: (() => void) | null = null;
+    let redirectCheckDone = false;
+    let authEventReceived = false;
 
-    const unsubAuth = onAuthStateChanged(activeAuth, async (user) => {
-      if (!isMounted) return;
-      if (unsubProfile) {
-        unsubProfile();
-        unsubProfile = null;
-      }
-
-      setFirebaseUser(user);
-
-      if (!user) {
-        setHasAdminClaim(false);
-        setUserProfile(null);
-        setRecentUsageLogs([]);
-        setReferrals([]);
-        setBillingHistory([]);
-        setUserFeedback([]);
-        setShowOnboardingModal(false);
+    const maybeMarkReady = () => {
+      if (isMounted && redirectCheckDone && authEventReceived) {
         setAuthReady(true);
-        return;
+      }
+    };
+
+    const bootstrapAuth = async () => {
+      await ensureAuthPersistenceReady();
+      if (!isMounted) return;
+
+      const hadPendingRedirect = hasPendingRedirectFlag();
+      if (hadPendingRedirect) {
+        setSigningIn(true);
       }
 
+      // Always resolve redirect result on load before finalizing authReady
       try {
-        const tokenResult = await user.getIdTokenResult();
-        if (isMounted) {
-          setHasAdminClaim(
-            Boolean(
-              user.emailVerified &&
-                (tokenResult.claims.admin === true || tokenResult.claims.role === 'admin')
-            )
-          );
-        }
-      } catch {
-        if (isMounted) setHasAdminClaim(false);
-      }
-
-      try {
-        const pendingRef = pendingReferralRef.current;
-        const { profile, isNewUser } = await ensureUserProfile(user, pendingRef);
-        if (!isMounted) return;
-        setUserProfile(profile);
-
-        if (pendingRef) {
-          try {
-            window.sessionStorage.removeItem(PENDING_REF_STORAGE_KEY);
-          } catch {
-            // Ignore
+        const redirectResult = await getRedirectResult(activeAuth);
+        if (isMounted && redirectResult?.user) {
+          setPendingRedirectFlag(false);
+          setFirebaseUser(redirectResult.user);
+          setAuthError(null);
+          setAuthErrorCode(null);
+        } else if (hadPendingRedirect) {
+          setPendingRedirectFlag(false);
+          if (typeof activeAuth.authStateReady === 'function') {
+            await activeAuth.authStateReady();
           }
-          pendingReferralRef.current = null;
-          setPendingReferralCode(null);
-        }
-
-        if (isNewUser || !profile.onboardingCompleted) {
-          setShowOnboardingModal(true);
-        }
-
-        unsubProfile = onSnapshot(
-          doc(activeDb, 'users', user.uid),
-          (snap) => {
-            if (snap.exists()) {
-              setUserProfile(mapUserProfileDoc(snap.data() as Record<string, unknown>, user.uid));
-            }
-          },
-          (error) => {
-            handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+          if (isMounted && !activeAuth.currentUser) {
+            setAuthErrorCode('auth/redirect-storage-blocked');
+            setAuthError(
+              'Google redirect returned without an active session. Modern browsers can block cross-domain redirect storage; please try popup sign-in or allow third-party cookies for pixora-studio-5b8dd.firebaseapp.com.'
+            );
           }
-        );
-
-        await loadAccountCollections(user.uid);
+        }
       } catch (err) {
-        if (!isMounted) return;
-        setAuthError(
-          err instanceof Error
-            ? 'Could not load your Firestore account profile. Verify your Firestore Security Rules for pixora-studio-5b8dd and retry.'
-            : 'Account sync failed.'
-        );
-      } finally {
+        setPendingRedirectFlag(false);
         if (isMounted) {
-          setAuthReady(true);
+          const formatted = formatGoogleAuthError(err);
+          setAuthErrorCode(formatted.code);
+          setAuthError(formatted.message);
         }
+      } finally {
+        redirectCheckDone = true;
+        if (isMounted && hadPendingRedirect) {
+          setSigningIn(false);
+        }
+        maybeMarkReady();
       }
-    });
+
+      if (!isMounted) return;
+
+      unsubAuth = onAuthStateChanged(activeAuth, async (user) => {
+        if (!isMounted) return;
+        const sessionSeq = ++authSessionSeqRef.current;
+
+        if (unsubProfile) {
+          unsubProfile();
+          unsubProfile = null;
+        }
+
+        setFirebaseUser(user);
+
+        if (!user) {
+          setHasAdminClaim(false);
+          setUserProfile(null);
+          setRecentUsageLogs([]);
+          setReferrals([]);
+          setBillingHistory([]);
+          setUserFeedback([]);
+          setShowOnboardingModal(false);
+          authEventReceived = true;
+          maybeMarkReady();
+          return;
+        }
+
+        // Clear prior sign-in errors immediately once Firebase confirms an authenticated user
+        setAuthError(null);
+        setAuthErrorCode(null);
+
+        try {
+          const tokenResult = await user.getIdTokenResult();
+          if (isMounted && authSessionSeqRef.current === sessionSeq) {
+            setHasAdminClaim(
+              Boolean(
+                user.emailVerified &&
+                  (tokenResult.claims.admin === true || tokenResult.claims.role === 'admin')
+              )
+            );
+          }
+        } catch {
+          if (isMounted && authSessionSeqRef.current === sessionSeq) {
+            setHasAdminClaim(false);
+          }
+        }
+
+        try {
+          const pendingRef = pendingReferralRef.current;
+          const { profile, isNewUser } = await ensureUserProfile(user, pendingRef);
+          if (!isMounted || authSessionSeqRef.current !== sessionSeq) return;
+          setUserProfile(profile);
+
+          if (pendingRef) {
+            try {
+              window.sessionStorage.removeItem(PENDING_REF_STORAGE_KEY);
+            } catch {
+              // Ignore
+            }
+            pendingReferralRef.current = null;
+            setPendingReferralCode(null);
+          }
+
+          if (isNewUser || !profile.onboardingCompleted) {
+            setShowOnboardingModal(true);
+          }
+
+          unsubProfile = onSnapshot(
+            doc(activeDb, 'users', user.uid),
+            (snap) => {
+              if (snap.exists() && authSessionSeqRef.current === sessionSeq) {
+                setUserProfile(mapUserProfileDoc(snap.data() as Record<string, unknown>, user.uid));
+              }
+            },
+            (error) => {
+              console.warn('Firestore profile listener error:', error?.code || error?.message);
+              if (isMounted && authSessionSeqRef.current === sessionSeq) {
+                const code = (error as { code?: string })?.code || 'firestore/permission-denied';
+                setAuthErrorCode(code);
+                setAuthError(
+                  `Signed in to Google, but live Firestore profile sync failed (${code}). Verify your published Firestore Security Rules for pixora-studio-5b8dd.`
+                );
+              }
+            }
+          );
+
+          await loadAccountCollections(user.uid);
+        } catch (err) {
+          if (!isMounted || authSessionSeqRef.current !== sessionSeq) return;
+          const rawMsg = err instanceof Error ? err.message : '';
+          const isPermissionDenied =
+            rawMsg.includes('permission-denied') || rawMsg.includes('PERMISSION_DENIED');
+          setAuthErrorCode(isPermissionDenied ? 'firestore/permission-denied' : 'firestore/sync-error');
+          setAuthError(
+            isPermissionDenied
+              ? 'Signed in to Google, but Firestore denied access to your profile (permission-denied). Publish the hardened firestore.rules to pixora-studio-5b8dd and retry.'
+              : 'Signed in to Google, but your Firestore account profile could not be loaded. Please check your connection and retry.'
+          );
+        } finally {
+          authEventReceived = true;
+          maybeMarkReady();
+        }
+      });
+    };
+
+    void bootstrapAuth();
 
     return () => {
       isMounted = false;
-      unsubAuth();
+      if (unsubAuth) unsubAuth();
       if (unsubProfile) unsubProfile();
     };
   }, [loadAccountCollections]);
@@ -296,56 +494,126 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [userProfile, gatewayConfigured]);
 
-  const signInWithGoogle = useCallback(async (): Promise<boolean> => {
+  const signInWithGoogleRedirect = useCallback(async (): Promise<boolean> => {
     if (!auth) {
+      setAuthErrorCode('auth/unconfigured');
       setAuthError(
         `Firebase Web App environment variables are missing (${firebaseConfigStatus.missingKeys.join(', ')}). Configure them in AI Studio Secrets for pixora-studio-5b8dd and reload.`
       );
       return false;
     }
-    setSigningIn(true);
-    setAuthError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-      return true;
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setAuthError('Sign-in popup was closed before completing login.');
-      } else if (code === 'auth/popup-blocked') {
-        setAuthError('Your browser blocked the sign-in popup. Please allow popups for PIXORA STUDIO and retry.');
-      } else if (code === 'auth/unauthorized-domain') {
-        setAuthError(
-          `Domain "${host}" is not yet authorized in Firebase Authentication. Add it under Firebase Console -> Authentication -> Settings -> Authorized domains.`
-        );
-      } else if (code === 'auth/operation-not-allowed') {
-        setAuthError(
-          'Google Sign-In is not enabled in Firebase Authentication. Enable Google under Firebase Console -> Authentication -> Sign-in method.'
-        );
-      } else if (code === 'auth/invalid-api-key' || code === 'auth/configuration-not-found') {
-        setAuthError(
-          'Firebase Web App configuration appears invalid. Verify your VITE_FIREBASE_* values match Firebase Console for pixora-studio-5b8dd.'
-        );
-      } else if (code === 'auth/network-request-failed') {
-        setAuthError('Network error while contacting Google Sign-In. Check your internet connection and retry.');
-      } else {
-        setAuthError(
-          code
-            ? `Google Sign-In failed (${code}). Please check your Firebase Authentication settings and try again.`
-            : 'Could not complete Google Sign-In. Please check your connection and try again.'
-        );
-      }
+
+    if (isEmbeddedIframe()) {
+      setAuthErrorCode('auth/iframe-redirect-blocked');
+      setAuthError(
+        'Google blocks redirect login inside embedded preview iframes. Please allow popups or open PIXORA STUDIO in a standalone browser tab to sign in.'
+      );
       return false;
-    } finally {
-      setSigningIn(false);
     }
+
+    if (signInInFlightRef.current) {
+      return signInInFlightRef.current;
+    }
+
+    const activeAuth = auth;
+    const task = (async (): Promise<boolean> => {
+      setSigningIn(true);
+      setAuthError(null);
+      setAuthErrorCode(null);
+      try {
+        await ensureAuthPersistenceReady();
+        setPendingRedirectFlag(true);
+        await signInWithRedirect(activeAuth, googleProvider);
+        return true;
+      } catch (err) {
+        setPendingRedirectFlag(false);
+        const formatted = formatGoogleAuthError(err);
+        setAuthErrorCode(formatted.code);
+        setAuthError(formatted.message);
+        return false;
+      } finally {
+        signInInFlightRef.current = null;
+        setSigningIn(false);
+      }
+    })();
+
+    signInInFlightRef.current = task;
+    return task;
+  }, []);
+
+  const signInWithGoogle = useCallback(async (): Promise<boolean> => {
+    if (!auth) {
+      setAuthErrorCode('auth/unconfigured');
+      setAuthError(
+        `Firebase Web App environment variables are missing (${firebaseConfigStatus.missingKeys.join(', ')}). Configure them in AI Studio Secrets for pixora-studio-5b8dd and reload.`
+      );
+      return false;
+    }
+
+    // Prevent duplicate concurrent login requests (which trigger auth/cancelled-popup-request)
+    if (signInInFlightRef.current) {
+      return signInInFlightRef.current;
+    }
+
+    const activeAuth = auth;
+    const task = (async (): Promise<boolean> => {
+      setSigningIn(true);
+      setAuthError(null);
+      setAuthErrorCode(null);
+      try {
+        // Call signInWithPopup synchronously on the click gesture (no preceding await)
+        // so Mobile Chrome / Safari preserve transient user activation and allow the popup.
+        const credential = await signInWithPopup(activeAuth, googleProvider);
+        if (credential.user) {
+          setFirebaseUser(credential.user);
+        }
+        return true;
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        const shouldFallbackToRedirect =
+          (code === 'auth/popup-blocked' ||
+            code === 'auth/operation-not-supported-in-this-environment' ||
+            code === 'auth/web-storage-unsupported') &&
+          !isEmbeddedIframe();
+
+        if (shouldFallbackToRedirect) {
+          try {
+            setPendingRedirectFlag(true);
+            await signInWithRedirect(activeAuth, googleProvider);
+            return true;
+          } catch (redirectErr) {
+            setPendingRedirectFlag(false);
+            const formattedRedirect = formatGoogleAuthError(redirectErr);
+            setAuthErrorCode(formattedRedirect.code);
+            setAuthError(formattedRedirect.message);
+            return false;
+          }
+        }
+
+        const formatted = formatGoogleAuthError(err);
+        setAuthErrorCode(formatted.code);
+        setAuthError(formatted.message);
+        return false;
+      } finally {
+        signInInFlightRef.current = null;
+        setSigningIn(false);
+      }
+    })();
+
+    signInInFlightRef.current = task;
+    return task;
   }, []);
 
   const signOutUser = useCallback(async () => {
+    signInInFlightRef.current = null;
+    setPendingRedirectFlag(false);
+    setAuthError(null);
+    setAuthErrorCode(null);
     if (auth) {
       await signOut(auth);
     }
+    setHasAdminClaim(false);
+    setFirebaseUser(null);
     setUserProfile(null);
     setRecentUsageLogs([]);
     setReferrals([]);
@@ -479,7 +747,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAdmin,
       signingIn,
       authError,
-      clearAuthError: () => setAuthError(null),
+      authErrorCode,
+      isEmbeddedPreview: embeddedPreview,
+      clearAuthError: () => {
+        setAuthError(null);
+        setAuthErrorCode(null);
+      },
       quotaSummary,
       recentUsageLogs,
       referrals,
@@ -487,6 +760,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       userFeedback,
       pendingReferralCode,
       signInWithGoogle,
+      signInWithGoogleRedirect,
       signOutUser,
       refreshAccountData,
       updateProfilePreferences,
@@ -507,6 +781,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAdmin,
       signingIn,
       authError,
+      authErrorCode,
+      embeddedPreview,
       quotaSummary,
       recentUsageLogs,
       referrals,
@@ -514,6 +790,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       userFeedback,
       pendingReferralCode,
       signInWithGoogle,
+      signInWithGoogleRedirect,
       signOutUser,
       refreshAccountData,
       updateProfilePreferences,

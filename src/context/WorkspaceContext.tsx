@@ -8,14 +8,24 @@ import {
   saveProjectDocument,
 } from '../lib/editorDb';
 import {
+  deleteUserBrandProfile,
+  deleteUserLibraryFolder,
   deleteUserProjectMetadata,
+  deleteUserSocialPost,
+  fetchUserBrandProfiles,
+  fetchUserLibraryFolders,
   fetchUserProjects,
+  fetchUserSocialPosts,
+  syncUserBrandProfile,
+  syncUserLibraryFolder,
   syncUserProjectMetadata,
+  syncUserSocialPost,
 } from '../lib/firestoreWorkspace';
 import { detectBrowserTimezone, detectDefaultCurrency } from '../lib/saas/plans';
 import { getPathForSection, resolveSectionFromPathname } from '../lib/routes';
 import {
   calculateStorageBreakdown,
+  createDefaultBrandProfile,
   DEFAULT_BRAND_KIT,
   DEFAULT_SETTINGS,
   generateId,
@@ -28,13 +38,16 @@ import type { AIPromptHistoryItem } from '../types/ai';
 import type { LegalDocTab } from '../types/saas';
 import type {
   BrandKit,
+  BrandProfile,
   DesignFormatId,
   LibraryAsset,
   LibraryCategory,
   LibraryFilterTab,
+  LibraryFolder,
   NavSection,
   Project,
   ProjectDocument,
+  SocialPost,
   StorageBreakdown,
   TemplateCategory,
   ToastMessage,
@@ -65,6 +78,9 @@ interface WorkspaceContextValue {
   createScreenMode: 'ai' | 'blank';
   setCreateScreenMode: (mode: 'ai' | 'blank') => void;
   openCreateWithMode: (mode: 'ai' | 'blank') => void;
+  aiGeneratorMode: 'layout' | 'image';
+  setAiGeneratorMode: (mode: 'layout' | 'image') => void;
+  openCreateWithAIMode: (mode: 'layout' | 'image') => void;
 
   activeEditorProjectId: string | null;
   activeEditorProject: Project | null;
@@ -118,6 +134,7 @@ interface WorkspaceContextValue {
   recordTemplateUsage: (templateId: string) => void;
 
   libraryAssets: LibraryAsset[];
+  libraryFolders: LibraryFolder[];
   addImageAsset: (input: {
     name: string;
     category: LibraryCategory;
@@ -126,15 +143,48 @@ interface WorkspaceContextValue {
     height: number;
     sizeBytes: number;
     mimeType: string;
+    folderId?: string | null;
+    storagePath?: string | null;
+    cloudUrl?: string | null;
+    syncStatus?: LibraryAsset['syncStatus'];
   }) => LibraryAsset | null;
   addColorBackdropAsset: (name: string, colorValue: string) => LibraryAsset | null;
   renameLibraryAsset: (id: string, nextName: string) => void;
   toggleAssetFavorite: (id: string) => void;
   deleteLibraryAsset: (id: string) => void;
+  moveAssetToFolder: (assetId: string, folderId: string | null) => void;
+  updateLibraryAssetCloudMeta: (
+    assetId: string,
+    meta: Pick<LibraryAsset, 'storagePath' | 'cloudUrl' | 'syncStatus'>
+  ) => void;
+  createLibraryFolder: (name: string) => LibraryFolder | null;
+  renameLibraryFolder: (id: string, nextName: string) => void;
+  deleteLibraryFolder: (id: string) => void;
 
   brandKit: BrandKit;
+  brandProfiles: BrandProfile[];
+  activeBrandId: string;
+  selectBrandProfile: (profileId: string) => void;
+  createBrandProfile: (initial?: Partial<BrandProfile>) => BrandProfile;
+  duplicateBrandProfile: (profileId: string) => BrandProfile | null;
+  deleteBrandProfile: (profileId: string) => void;
   saveBrandKit: (nextBrandKit: Omit<BrandKit, 'updatedAt'>) => boolean;
   resetBrandKit: () => void;
+
+  socialPosts: SocialPost[];
+  createSocialPost: (
+    input: Omit<SocialPost, 'id' | 'createdAt' | 'updatedAt'>
+  ) => SocialPost | null;
+  updateSocialPost: (id: string, patch: Partial<Omit<SocialPost, 'id' | 'createdAt'>>) => void;
+  deleteSocialPost: (id: string) => void;
+  plannerDraftPrefill: { title?: string; caption?: string; hashtags?: string; linkedProjectId?: string } | null;
+  openPlannerWithDraft: (draft: {
+    title?: string;
+    caption?: string;
+    hashtags?: string;
+    linkedProjectId?: string;
+  }) => void;
+  clearPlannerDraftPrefill: () => void;
 
   settings: WorkspaceSettings;
   updateSettings: (patch: Partial<WorkspaceSettings>) => void;
@@ -169,17 +219,70 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [activeUid]
   );
   const libraryKey = useMemo(() => getUserScopedKey(STORAGE_KEYS.LIBRARY_ASSETS, activeUid), [activeUid]);
+  const libraryFoldersKey = useMemo(
+    () => getUserScopedKey(STORAGE_KEYS.LIBRARY_FOLDERS, activeUid),
+    [activeUid]
+  );
   const brandKitKey = useMemo(() => getUserScopedKey(STORAGE_KEYS.BRAND_KIT, activeUid), [activeUid]);
+  const brandProfilesKey = useMemo(
+    () => getUserScopedKey(STORAGE_KEYS.BRAND_PROFILES, activeUid),
+    [activeUid]
+  );
+  const activeBrandIdKey = useMemo(
+    () => getUserScopedKey(STORAGE_KEYS.ACTIVE_BRAND_ID, activeUid),
+    [activeUid]
+  );
+  const socialPostsKey = useMemo(
+    () => getUserScopedKey(STORAGE_KEYS.SOCIAL_POSTS, activeUid),
+    [activeUid]
+  );
   const settingsKey = useMemo(() => getUserScopedKey(STORAGE_KEYS.SETTINGS, activeUid), [activeUid]);
+
+  const loadInitialBrandProfiles = useCallback(
+    (profilesKey: string, legacyKey: string): BrandProfile[] => {
+      const stored = safeReadStorage<BrandProfile[]>(profilesKey, []);
+      if (Array.isArray(stored) && stored.length > 0) {
+        return stored;
+      }
+      const legacy = safeReadStorage<BrandKit | null>(legacyKey, null);
+      if (legacy && (legacy.brandName || legacy.updatedAt || legacy.logoDataUrl)) {
+        return [
+          createDefaultBrandProfile({
+            id: legacy.id || 'brand_default',
+            brandName: legacy.brandName,
+            businessDescription: legacy.businessDescription || '',
+            tagline: legacy.tagline || '',
+            logoDataUrl: legacy.logoDataUrl,
+            logoName: legacy.logoName,
+            primaryColor: legacy.primaryColor,
+            secondaryColor: legacy.secondaryColor,
+            accentColor: legacy.accentColor || '#F59E0B',
+            headingFont: legacy.headingFont,
+            bodyFont: legacy.bodyFont,
+            updatedAt: legacy.updatedAt,
+          }),
+        ];
+      }
+      return [createDefaultBrandProfile({ id: 'brand_default' })];
+    },
+    []
+  );
 
   const [activeSection, setActiveSection] = useState<NavSection>(() =>
     typeof window !== 'undefined' ? resolveSectionFromPathname(window.location.pathname) : 'home'
   );
   const [createScreenMode, setCreateScreenMode] = useState<'ai' | 'blank'>('ai');
+  const [aiGeneratorMode, setAiGeneratorMode] = useState<'layout' | 'image'>('layout');
   const [activeEditorProjectId, setActiveEditorProjectId] = useState<string | null>(null);
   const [templateCategoryFilter, setTemplateCategoryFilter] = useState<TemplateCategory>('all');
   const [libraryTabFilter, setLibraryTabFilter] = useState<LibraryFilterTab>('all');
   const [legalModalTab, setLegalModalTab] = useState<LegalDocTab | null>(null);
+  const [plannerDraftPrefill, setPlannerDraftPrefill] = useState<{
+    title?: string;
+    caption?: string;
+    hashtags?: string;
+    linkedProjectId?: string;
+  } | null>(null);
 
   const [projects, setProjects] = useState<Project[]>(() =>
     safeReadStorage<Project[]>(projectsKey, [])
@@ -199,9 +302,26 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [libraryAssets, setLibraryAssets] = useState<LibraryAsset[]>(() =>
     safeReadStorage<LibraryAsset[]>(libraryKey, [])
   );
+  const [libraryFolders, setLibraryFolders] = useState<LibraryFolder[]>(() =>
+    safeReadStorage<LibraryFolder[]>(libraryFoldersKey, [])
+  );
 
-  const [brandKit, setBrandKit] = useState<BrandKit>(() =>
-    safeReadStorage<BrandKit>(brandKitKey, DEFAULT_BRAND_KIT)
+  const [brandProfiles, setBrandProfiles] = useState<BrandProfile[]>(() =>
+    loadInitialBrandProfiles(brandProfilesKey, brandKitKey)
+  );
+  const [activeBrandId, setActiveBrandId] = useState<string>(() => {
+    const savedId = safeReadStorage<string>(activeBrandIdKey, '');
+    return savedId || 'brand_default';
+  });
+
+  const brandKit = useMemo<BrandKit>(() => {
+    const found = brandProfiles.find((p) => p.id === activeBrandId) ?? brandProfiles[0];
+    if (!found) return DEFAULT_BRAND_KIT;
+    return found;
+  }, [brandProfiles, activeBrandId]);
+
+  const [socialPosts, setSocialPosts] = useState<SocialPost[]>(() =>
+    safeReadStorage<SocialPost[]>(socialPostsKey, [])
   );
 
   const [settings, setSettings] = useState<WorkspaceSettings>(() => {
@@ -229,7 +349,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setFavoriteTemplateIds(safeReadStorage<string[]>(favTemplatesKey, []));
     setTemplateUsageCounts(safeReadStorage<Record<string, number>>(templateUsageKey, {}));
     setLibraryAssets(safeReadStorage<LibraryAsset[]>(libraryKey, []));
-    setBrandKit(safeReadStorage<BrandKit>(brandKitKey, DEFAULT_BRAND_KIT));
+    setLibraryFolders(safeReadStorage<LibraryFolder[]>(libraryFoldersKey, []));
+    const loadedProfiles = loadInitialBrandProfiles(brandProfilesKey, brandKitKey);
+    setBrandProfiles(loadedProfiles);
+    const savedBrandId = safeReadStorage<string>(activeBrandIdKey, '');
+    setActiveBrandId(
+      loadedProfiles.some((p) => p.id === savedBrandId)
+        ? savedBrandId
+        : loadedProfiles[0]?.id || 'brand_default'
+    );
+    setSocialPosts(safeReadStorage<SocialPost[]>(socialPostsKey, []));
     const loadedSettings = safeReadStorage<WorkspaceSettings>(settingsKey, {
       ...DEFAULT_SETTINGS,
       timezone: detectedTz,
@@ -243,9 +372,22 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
     setSelectedProject(null);
     setActiveEditorProjectId(null);
-  }, [projectsKey, aiPromptsKey, favTemplatesKey, templateUsageKey, libraryKey, brandKitKey, settingsKey]);
+  }, [
+    projectsKey,
+    aiPromptsKey,
+    favTemplatesKey,
+    templateUsageKey,
+    libraryKey,
+    libraryFoldersKey,
+    brandKitKey,
+    brandProfilesKey,
+    activeBrandIdKey,
+    socialPostsKey,
+    settingsKey,
+    loadInitialBrandProfiles,
+  ]);
 
-  // Hydrate authenticated user's isolated cloud projects from Firestore on sign-in / refresh
+  // Hydrate authenticated user's isolated cloud data from Firestore on sign-in / refresh
   useEffect(() => {
     if (!activeUid || !firebaseConfigured) return;
     let cancelled = false;
@@ -276,10 +418,70 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       });
     });
 
+    void fetchUserBrandProfiles(activeUid).then((cloudProfiles) => {
+      if (cancelled || cloudProfiles.length === 0) return;
+      setBrandProfiles((localProfiles) => {
+        const map = new Map<string, BrandProfile>();
+        for (const p of localProfiles) {
+          if (p.brandName || p.updatedAt) map.set(p.id, p);
+        }
+        for (const cp of cloudProfiles) {
+          const local = map.get(cp.id);
+          if (!local || (cp.updatedAt || '') > (local.updatedAt || '')) {
+            map.set(cp.id, cp);
+          }
+        }
+        const merged = Array.from(map.values());
+        if (merged.length > 0) {
+          safeWriteStorage(brandProfilesKey, merged);
+          return merged;
+        }
+        return localProfiles;
+      });
+    });
+
+    void fetchUserSocialPosts(activeUid).then((cloudPosts) => {
+      if (cancelled || cloudPosts.length === 0) return;
+      setSocialPosts((localPosts) => {
+        const map = new Map<string, SocialPost>();
+        for (const post of localPosts) map.set(post.id, post);
+        for (const cp of cloudPosts) {
+          const local = map.get(cp.id);
+          if (!local || cp.updatedAt > local.updatedAt) {
+            map.set(cp.id, cp);
+          }
+        }
+        const merged = Array.from(map.values()).sort((a, b) =>
+          a.scheduledDate.localeCompare(b.scheduledDate)
+        );
+        safeWriteStorage(socialPostsKey, merged);
+        return merged;
+      });
+    });
+
+    void fetchUserLibraryFolders(activeUid).then((cloudFolders) => {
+      if (cancelled || cloudFolders.length === 0) return;
+      setLibraryFolders((localFolders) => {
+        const map = new Map<string, LibraryFolder>();
+        for (const f of localFolders) map.set(f.id, f);
+        for (const cf of cloudFolders) map.set(cf.id, cf);
+        const merged = Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+        safeWriteStorage(libraryFoldersKey, merged);
+        return merged;
+      });
+    });
+
     return () => {
       cancelled = true;
     };
-  }, [activeUid, firebaseConfigured, projectsKey]);
+  }, [
+    activeUid,
+    firebaseConfigured,
+    projectsKey,
+    brandProfilesKey,
+    socialPostsKey,
+    libraryFoldersKey,
+  ]);
 
   // Keep profile preferences reflected in workspace settings when cloud profile updates
   useEffect(() => {
@@ -422,6 +624,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const openCreateWithMode = useCallback(
     (mode: 'ai' | 'blank') => {
       setCreateScreenMode(mode);
+      navigate('create');
+    },
+    [navigate]
+  );
+
+  const openCreateWithAIMode = useCallback(
+    (mode: 'layout' | 'image') => {
+      setCreateScreenMode('ai');
+      setAiGeneratorMode(mode);
       navigate('create');
     },
     [navigate]
@@ -793,6 +1004,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       height: number;
       sizeBytes: number;
       mimeType: string;
+      folderId?: string | null;
+      storagePath?: string | null;
+      cloudUrl?: string | null;
+      syncStatus?: LibraryAsset['syncStatus'];
     }): LibraryAsset | null => {
       const asset: LibraryAsset = {
         id: generateId('asset'),
@@ -805,6 +1020,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         sizeBytes: input.sizeBytes,
         mimeType: input.mimeType,
         favorite: false,
+        folderId: input.folderId ?? null,
+        storagePath: input.storagePath ?? null,
+        cloudUrl: input.cloudUrl ?? null,
+        syncStatus: input.syncStatus ?? 'local',
         createdAt: new Date().toISOString(),
       };
       const next = [asset, ...libraryAssets];
@@ -835,6 +1054,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         colorValue,
         sizeBytes: new Blob([colorValue]).size + 128,
         favorite: false,
+        folderId: null,
+        syncStatus: 'local',
         createdAt: new Date().toISOString(),
       };
       const next = [asset, ...libraryAssets];
@@ -892,35 +1113,311 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [libraryAssets, libraryKey, pushToast, refreshStorage]
   );
 
+  const moveAssetToFolder = useCallback(
+    (assetId: string, folderId: string | null) => {
+      setLibraryAssets((prev) => {
+        const next = prev.map((asset) =>
+          asset.id === assetId ? { ...asset, folderId } : asset
+        );
+        safeWriteStorage(libraryKey, next);
+        return next;
+      });
+      refreshStorage();
+    },
+    [libraryKey, refreshStorage]
+  );
+
+  const updateLibraryAssetCloudMeta = useCallback(
+    (
+      assetId: string,
+      meta: Pick<LibraryAsset, 'storagePath' | 'cloudUrl' | 'syncStatus'>
+    ) => {
+      setLibraryAssets((prev) => {
+        const next = prev.map((asset) =>
+          asset.id === assetId ? { ...asset, ...meta } : asset
+        );
+        safeWriteStorage(libraryKey, next);
+        return next;
+      });
+    },
+    [libraryKey]
+  );
+
+  const createLibraryFolder = useCallback(
+    (name: string): LibraryFolder | null => {
+      const trimmed = name.trim().slice(0, 60);
+      if (!trimmed) return null;
+      const folder: LibraryFolder = {
+        id: generateId('folder'),
+        name: trimmed,
+        createdAt: new Date().toISOString(),
+      };
+      const next = [...libraryFolders, folder].sort((a, b) => a.name.localeCompare(b.name));
+      safeWriteStorage(libraryFoldersKey, next);
+      setLibraryFolders(next);
+      if (activeUid) {
+        void syncUserLibraryFolder(activeUid, folder);
+      }
+      pushToast({ title: 'Folder created', description: folder.name, tone: 'success' });
+      return folder;
+    },
+    [libraryFolders, libraryFoldersKey, activeUid, pushToast]
+  );
+
+  const renameLibraryFolder = useCallback(
+    (id: string, nextName: string) => {
+      const trimmed = nextName.trim().slice(0, 60);
+      if (!trimmed) return;
+      let updated: LibraryFolder | null = null;
+      const next = libraryFolders
+        .map((folder) => {
+          if (folder.id !== id) return folder;
+          updated = { ...folder, name: trimmed };
+          return updated;
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
+      safeWriteStorage(libraryFoldersKey, next);
+      setLibraryFolders(next);
+      if (activeUid && updated) {
+        void syncUserLibraryFolder(activeUid, updated);
+      }
+    },
+    [libraryFolders, libraryFoldersKey, activeUid]
+  );
+
+  const deleteLibraryFolder = useCallback(
+    (id: string) => {
+      const nextFolders = libraryFolders.filter((f) => f.id !== id);
+      safeWriteStorage(libraryFoldersKey, nextFolders);
+      setLibraryFolders(nextFolders);
+      setLibraryAssets((prev) => {
+        const nextAssets = prev.map((a) => (a.folderId === id ? { ...a, folderId: null } : a));
+        safeWriteStorage(libraryKey, nextAssets);
+        return nextAssets;
+      });
+      if (activeUid) {
+        void deleteUserLibraryFolder(activeUid, id);
+      }
+      pushToast({ title: 'Folder deleted', description: 'Assets inside were moved to Unfiled.', tone: 'neutral' });
+    },
+    [libraryFolders, libraryFoldersKey, libraryKey, activeUid, pushToast]
+  );
+
+  const selectBrandProfile = useCallback(
+    (profileId: string) => {
+      setActiveBrandId(profileId);
+      safeWriteStorage(activeBrandIdKey, profileId);
+      const found = brandProfiles.find((p) => p.id === profileId);
+      if (found) {
+        safeWriteStorage(brandKitKey, found);
+      }
+    },
+    [activeBrandIdKey, brandKitKey, brandProfiles]
+  );
+
+  const createBrandProfile = useCallback(
+    (initial?: Partial<BrandProfile>): BrandProfile => {
+      const created = createDefaultBrandProfile({
+        ...initial,
+        brandName: initial?.brandName ?? `Brand Profile ${brandProfiles.length + 1}`,
+        updatedAt: new Date().toISOString(),
+      });
+      const next = [created, ...brandProfiles];
+      safeWriteStorage(brandProfilesKey, next);
+      safeWriteStorage(activeBrandIdKey, created.id);
+      safeWriteStorage(brandKitKey, created);
+      setBrandProfiles(next);
+      setActiveBrandId(created.id);
+      if (activeUid) {
+        void syncUserBrandProfile(activeUid, created);
+      }
+      refreshStorage();
+      pushToast({ title: 'Brand profile created', description: created.brandName, tone: 'success' });
+      return created;
+    },
+    [brandProfiles, brandProfilesKey, activeBrandIdKey, brandKitKey, activeUid, refreshStorage, pushToast]
+  );
+
+  const duplicateBrandProfile = useCallback(
+    (profileId: string): BrandProfile | null => {
+      const source = brandProfiles.find((p) => p.id === profileId);
+      if (!source) return null;
+      return createBrandProfile({
+        ...source,
+        id: undefined,
+        brandName: `${source.brandName || 'Brand'} (Copy)`,
+      });
+    },
+    [brandProfiles, createBrandProfile]
+  );
+
+  const deleteBrandProfile = useCallback(
+    (profileId: string) => {
+      if (brandProfiles.length <= 1) {
+        const fresh = createDefaultBrandProfile({ id: 'brand_default' });
+        safeWriteStorage(brandProfilesKey, [fresh]);
+        safeWriteStorage(activeBrandIdKey, fresh.id);
+        safeWriteStorage(brandKitKey, fresh);
+        setBrandProfiles([fresh]);
+        setActiveBrandId(fresh.id);
+        if (activeUid) void deleteUserBrandProfile(activeUid, profileId);
+        pushToast({ title: 'Brand profile reset', tone: 'neutral' });
+        return;
+      }
+      const next = brandProfiles.filter((p) => p.id !== profileId);
+      const nextActive = next[0].id;
+      safeWriteStorage(brandProfilesKey, next);
+      safeWriteStorage(activeBrandIdKey, nextActive);
+      safeWriteStorage(brandKitKey, next[0]);
+      setBrandProfiles(next);
+      setActiveBrandId(nextActive);
+      if (activeUid) {
+        void deleteUserBrandProfile(activeUid, profileId);
+      }
+      refreshStorage();
+      pushToast({ title: 'Brand profile deleted', tone: 'neutral' });
+    },
+    [brandProfiles, brandProfilesKey, activeBrandIdKey, brandKitKey, activeUid, refreshStorage, pushToast]
+  );
+
   const saveBrandKit = useCallback(
     (nextBrandKit: Omit<BrandKit, 'updatedAt'>): boolean => {
-      const payload: BrandKit = {
-        ...nextBrandKit,
-        updatedAt: new Date().toISOString(),
+      const now = new Date().toISOString();
+      const targetId = nextBrandKit.id || activeBrandId || brandProfiles[0]?.id || 'brand_default';
+      const existing = brandProfiles.find((p) => p.id === targetId);
+      const updatedProfile: BrandProfile = {
+        id: targetId,
+        brandName: nextBrandKit.brandName,
+        businessDescription: nextBrandKit.businessDescription ?? existing?.businessDescription ?? '',
+        tagline: nextBrandKit.tagline ?? existing?.tagline ?? '',
+        logoDataUrl: nextBrandKit.logoDataUrl,
+        logoName: nextBrandKit.logoName,
+        primaryColor: nextBrandKit.primaryColor,
+        secondaryColor: nextBrandKit.secondaryColor,
+        accentColor: nextBrandKit.accentColor ?? existing?.accentColor ?? '#F59E0B',
+        headingFont: nextBrandKit.headingFont,
+        bodyFont: nextBrandKit.bodyFont,
+        createdAt: existing?.createdAt || now,
+        updatedAt: now,
       };
-      const result = safeWriteStorage(brandKitKey, payload);
+      const nextProfiles = existing
+        ? brandProfiles.map((p) => (p.id === targetId ? updatedProfile : p))
+        : [updatedProfile, ...brandProfiles];
+      const result = safeWriteStorage(brandProfilesKey, nextProfiles);
       if (!result.ok) {
-        pushToast({ title: 'Brand Kit not saved', description: result.error, tone: 'warning' });
+        pushToast({ title: 'Brand profile not saved', description: result.error, tone: 'warning' });
         return false;
       }
-      setBrandKit(payload);
+      safeWriteStorage(brandKitKey, updatedProfile);
+      safeWriteStorage(activeBrandIdKey, targetId);
+      setBrandProfiles(nextProfiles);
+      setActiveBrandId(targetId);
+      if (activeUid) {
+        void syncUserBrandProfile(activeUid, updatedProfile);
+      }
       refreshStorage();
       pushToast({
-        title: 'Brand Kit saved',
-        description: payload.brandName ? payload.brandName : 'Colors and fonts updated locally.',
+        title: 'Brand profile saved',
+        description: updatedProfile.brandName || 'Colors, description, and fonts updated.',
         tone: 'success',
       });
       return true;
     },
-    [brandKitKey, pushToast, refreshStorage]
+    [activeBrandId, brandProfiles, brandProfilesKey, brandKitKey, activeBrandIdKey, activeUid, pushToast, refreshStorage]
   );
 
   const resetBrandKit = useCallback(() => {
-    safeWriteStorage(brandKitKey, DEFAULT_BRAND_KIT);
-    setBrandKit(DEFAULT_BRAND_KIT);
+    const fresh = createDefaultBrandProfile({ id: activeBrandId || 'brand_default' });
+    const next = brandProfiles.map((p) => (p.id === fresh.id ? fresh : p));
+    safeWriteStorage(brandProfilesKey, next);
+    safeWriteStorage(brandKitKey, fresh);
+    setBrandProfiles(next);
     refreshStorage();
-    pushToast({ title: 'Brand Kit reset', description: 'Restored clean default values.', tone: 'neutral' });
-  }, [brandKitKey, pushToast, refreshStorage]);
+    pushToast({ title: 'Brand profile reset', description: 'Restored clean default values.', tone: 'neutral' });
+  }, [activeBrandId, brandProfiles, brandProfilesKey, brandKitKey, pushToast, refreshStorage]);
+
+  const createSocialPost = useCallback(
+    (input: Omit<SocialPost, 'id' | 'createdAt' | 'updatedAt'>): SocialPost | null => {
+      const now = new Date().toISOString();
+      const post: SocialPost = {
+        ...input,
+        id: generateId('post'),
+        title: input.title.trim() || 'Untitled Planned Post',
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [...socialPosts, post].sort((a, b) =>
+        a.scheduledDate.localeCompare(b.scheduledDate)
+      );
+      const res = safeWriteStorage(socialPostsKey, next);
+      if (!res.ok) {
+        pushToast({ title: 'Could not save planned post', description: res.error, tone: 'warning' });
+        return null;
+      }
+      setSocialPosts(next);
+      if (activeUid) {
+        void syncUserSocialPost(activeUid, post);
+      }
+      refreshStorage();
+      pushToast({ title: 'Post added to Social Planner', description: post.title, tone: 'success' });
+      return post;
+    },
+    [socialPosts, socialPostsKey, activeUid, pushToast, refreshStorage]
+  );
+
+  const updateSocialPost = useCallback(
+    (id: string, patch: Partial<Omit<SocialPost, 'id' | 'createdAt'>>) => {
+      const now = new Date().toISOString();
+      let updated: SocialPost | null = null;
+      setSocialPosts((prev) => {
+        const next = prev
+          .map((p) => {
+            if (p.id !== id) return p;
+            updated = { ...p, ...patch, updatedAt: now };
+            return updated;
+          })
+          .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+        safeWriteStorage(socialPostsKey, next);
+        return next;
+      });
+      if (activeUid && updated) {
+        void syncUserSocialPost(activeUid, updated);
+      }
+      refreshStorage();
+    },
+    [socialPostsKey, activeUid, refreshStorage]
+  );
+
+  const deleteSocialPost = useCallback(
+    (id: string) => {
+      const next = socialPosts.filter((p) => p.id !== id);
+      safeWriteStorage(socialPostsKey, next);
+      setSocialPosts(next);
+      if (activeUid) {
+        void deleteUserSocialPost(activeUid, id);
+      }
+      refreshStorage();
+      pushToast({ title: 'Planned post removed', tone: 'neutral' });
+    },
+    [socialPosts, socialPostsKey, activeUid, refreshStorage, pushToast]
+  );
+
+  const openPlannerWithDraft = useCallback(
+    (draft: {
+      title?: string;
+      caption?: string;
+      hashtags?: string;
+      linkedProjectId?: string;
+    }) => {
+      setPlannerDraftPrefill(draft);
+      navigate('planner');
+    },
+    [navigate]
+  );
+
+  const clearPlannerDraftPrefill = useCallback(() => {
+    setPlannerDraftPrefill(null);
+  }, []);
 
   const updateSettings = useCallback(
     (patch: Partial<WorkspaceSettings>) => {
@@ -939,7 +1436,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       favTemplatesKey,
       templateUsageKey,
       libraryKey,
+      libraryFoldersKey,
       brandKitKey,
+      brandProfilesKey,
+      activeBrandIdKey,
+      socialPostsKey,
       settingsKey,
     ].forEach((key) => {
       try {
@@ -948,6 +1449,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         // Ignore storage removal failure
       }
     });
+    const freshProfile = createDefaultBrandProfile({ id: 'brand_default' });
     setProjects([]);
     setAiPromptHistory([]);
     setSelectedProject(null);
@@ -955,12 +1457,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setFavoriteTemplateIds([]);
     setTemplateUsageCounts({});
     setLibraryAssets([]);
-    setBrandKit(DEFAULT_BRAND_KIT);
+    setLibraryFolders([]);
+    setBrandProfiles([freshProfile]);
+    setActiveBrandId(freshProfile.id);
+    setSocialPosts([]);
     setSettings(DEFAULT_SETTINGS);
     void clearAllProjectDocuments().finally(() => refreshStorage());
     pushToast({
       title: 'Local workspace cleared',
-      description: 'All projects, canvas files, assets, brand settings, and preferences were reset.',
+      description: 'All projects, canvas files, assets, brand profiles, planned posts, and preferences were reset.',
       tone: 'neutral',
     });
   }, [
@@ -969,7 +1474,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     favTemplatesKey,
     templateUsageKey,
     libraryKey,
+    libraryFoldersKey,
     brandKitKey,
+    brandProfilesKey,
+    activeBrandIdKey,
+    socialPostsKey,
     settingsKey,
     pushToast,
     refreshStorage,
@@ -996,6 +1505,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       createScreenMode,
       setCreateScreenMode,
       openCreateWithMode,
+      aiGeneratorMode,
+      setAiGeneratorMode,
+      openCreateWithAIMode,
       activeEditorProjectId,
       activeEditorProject,
       openProjectInEditor,
@@ -1019,14 +1531,33 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       templateUsageCounts,
       recordTemplateUsage,
       libraryAssets,
+      libraryFolders,
       addImageAsset,
       addColorBackdropAsset,
       renameLibraryAsset,
       toggleAssetFavorite,
       deleteLibraryAsset,
+      moveAssetToFolder,
+      updateLibraryAssetCloudMeta,
+      createLibraryFolder,
+      renameLibraryFolder,
+      deleteLibraryFolder,
       brandKit,
+      brandProfiles,
+      activeBrandId,
+      selectBrandProfile,
+      createBrandProfile,
+      duplicateBrandProfile,
+      deleteBrandProfile,
       saveBrandKit,
       resetBrandKit,
+      socialPosts,
+      createSocialPost,
+      updateSocialPost,
+      deleteSocialPost,
+      plannerDraftPrefill,
+      openPlannerWithDraft,
+      clearPlannerDraftPrefill,
       settings,
       updateSettings,
       resolvedTheme,
@@ -1048,6 +1579,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       openLibraryWithTab,
       createScreenMode,
       openCreateWithMode,
+      aiGeneratorMode,
+      openCreateWithAIMode,
       activeEditorProjectId,
       activeEditorProject,
       openProjectInEditor,
@@ -1070,14 +1603,33 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       templateUsageCounts,
       recordTemplateUsage,
       libraryAssets,
+      libraryFolders,
       addImageAsset,
       addColorBackdropAsset,
       renameLibraryAsset,
       toggleAssetFavorite,
       deleteLibraryAsset,
+      moveAssetToFolder,
+      updateLibraryAssetCloudMeta,
+      createLibraryFolder,
+      renameLibraryFolder,
+      deleteLibraryFolder,
       brandKit,
+      brandProfiles,
+      activeBrandId,
+      selectBrandProfile,
+      createBrandProfile,
+      duplicateBrandProfile,
+      deleteBrandProfile,
       saveBrandKit,
       resetBrandKit,
+      socialPosts,
+      createSocialPost,
+      updateSocialPost,
+      deleteSocialPost,
+      plannerDraftPrefill,
+      openPlannerWithDraft,
+      clearPlannerDraftPrefill,
       settings,
       updateSettings,
       resolvedTheme,

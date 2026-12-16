@@ -7,6 +7,7 @@ export type AIErrorCode =
   | 'FREE_QUOTA_EXCEEDED'
   | 'PRO_PLAN_REQUIRED'
   | 'MISSING_API_KEY'
+  | 'BILLING_REQUIRED'
   | 'QUOTA_EXCEEDED'
   | 'MODEL_UNAVAILABLE'
   | 'AUTH_ERROR'
@@ -59,10 +60,12 @@ export type AIDesignElementKind =
   | 'text'
   | 'rect'
   | 'rounded-rect'
+  | 'gradient-rect'
   | 'circle'
   | 'line'
   | 'triangle'
   | 'pill'
+  | 'image'
   | 'image-placeholder';
 
 export type AIDesignElementRole =
@@ -73,9 +76,13 @@ export type AIDesignElementRole =
   | 'cta-bg'
   | 'cta-text'
   | 'badge'
+  | 'offer-badge'
+  | 'brand-mark'
   | 'accent'
   | 'divider'
   | 'card'
+  | 'scrim'
+  | 'hero-image'
   | 'image-placeholder'
   | 'logo-placeholder';
 
@@ -114,6 +121,17 @@ export interface AIDesignElementSpec {
   opacity?: number;
   borderRadius?: number;
   angle?: number;
+  /** Gradient fill / contrast scrim styling (when kind === 'gradient-rect') */
+  gradientStart?: string;
+  gradientEnd?: string;
+  gradientAngle?: number;
+  gradientStartOpacity?: number;
+  gradientEndOpacity?: number;
+  /** Real image integration fields (for kind === 'image' or 'image-placeholder') */
+  imagePrompt?: string;
+  imageAspectRatio?: AIImageAspectRatio;
+  imageDataUrl?: string;
+  imageFit?: 'cover' | 'contain';
   /** Optional guidance shown on an editable image placeholder frame */
   placeholderHint?: string;
 }
@@ -146,6 +164,10 @@ export interface GenerateDesignRequest {
   height?: number;
   language?: AILanguageOption;
   style?: AIStyleOption;
+  /** Automatically call configured Gemini image API when layout requires product/model/scene photography */
+  autoGenerateImages?: boolean;
+  /** Set true when user attaches their own product/model photo for the hero visual frame */
+  userProvidedImage?: boolean;
   brandKit?: {
     brandName?: string;
     primaryColor?: string;
@@ -155,9 +177,39 @@ export interface GenerateDesignRequest {
   } | null;
 }
 
+export interface AIImageGenerationReport {
+  requested: boolean;
+  attempted: boolean;
+  status: 'generated' | 'not_needed' | 'user_provided' | 'unavailable';
+  model?: string;
+  count: number;
+  targetElementIds?: string[];
+  imagePrompts?: string[];
+  errorCode?: AIErrorCode;
+  errorMessage?: string;
+}
+
 export interface GenerateDesignResponse {
   spec: AIDesignSpec;
   model: string;
+  imageGeneration?: AIImageGenerationReport;
+}
+
+export type AIImageAspectRatio = '1:1' | '4:5' | '9:16' | '16:9' | '4:3' | '3:4';
+
+export interface GenerateImageRequest {
+  prompt: string;
+  aspectRatio?: AIImageAspectRatio;
+}
+
+export interface GenerateImageResponse {
+  imageDataUrl: string;
+  mimeType: string;
+  aspectRatio: AIImageAspectRatio;
+  width: number;
+  height: number;
+  model: string;
+  prompt: string;
 }
 
 /** Lightweight serialized snapshot of the current Fabric.js canvas (no base64 image payloads) */
@@ -331,5 +383,92 @@ export interface AIPromptHistoryItem {
 export interface AIHealthStatus {
   configured: boolean;
   model: string;
+  imageModel: string;
   provider: 'Google Gemini';
+}
+
+export type AIContentTone =
+  | 'professional'
+  | 'friendly'
+  | 'festive'
+  | 'urgent-sales'
+  | 'luxury'
+  | 'educational';
+
+export type AIContentLanguage = 'en' | 'hi' | 'both';
+
+export type AIContentOutputType =
+  | 'headlines'
+  | 'captions'
+  | 'descriptions'
+  | 'hashtags'
+  | 'promotionalCopy';
+
+export interface AIContentWriterRequest {
+  topic: string;
+  language: AIContentLanguage;
+  tone: AIContentTone;
+  contentTypes: AIContentOutputType[];
+  platform?: string;
+  audience?: string;
+  brandContext?: {
+    brandName?: string;
+    businessDescription?: string;
+    tagline?: string;
+  } | null;
+}
+
+export interface AIContentWriterOutputs {
+  headlines: string[];
+  captions: string[];
+  descriptions: string[];
+  hashtags: string[];
+  promotionalCopy: string[];
+}
+
+export interface AIContentWriterResponse {
+  outputs: AIContentWriterOutputs;
+  model: string;
+  language: AIContentLanguage;
+  tone: AIContentTone;
+}
+
+export type DesignAuditDimension =
+  | 'readability'
+  | 'spacing'
+  | 'alignment'
+  | 'contrast'
+  | 'hierarchy'
+  | 'composition';
+
+export interface UploadedDesignSuggestion {
+  id: string;
+  dimension: DesignAuditDimension;
+  severity: 'high' | 'medium' | 'low';
+  title: string;
+  observation: string;
+  recommendation: string;
+}
+
+export interface UploadedDesignCheckReport {
+  overallScore: number;
+  checkedAt: string;
+  summary: string;
+  strengths: string[];
+  dimensionScores: Record<DesignAuditDimension, number>;
+  suggestions: UploadedDesignSuggestion[];
+}
+
+export interface UploadDesignCheckRequest {
+  imageDataUrl: string;
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  width: number;
+  height: number;
+  designType?: string;
+  notes?: string;
+}
+
+export interface UploadDesignCheckResponse {
+  report: UploadedDesignCheckReport;
+  model: string;
 }

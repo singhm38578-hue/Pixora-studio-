@@ -49,6 +49,12 @@
 }
 
 @layer base {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
   html {
     font-family: var(--font-body);
     background-color: var(--surface-canvas);

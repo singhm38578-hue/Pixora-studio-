@@ -41,7 +41,13 @@ import type {
   UsageEventType,
   UserProfile,
 } from '../types/saas';
-import type { Project, WorkspaceLanguage } from '../types/workspace';
+import type {
+  BrandProfile,
+  LibraryFolder,
+  Project,
+  SocialPost,
+  WorkspaceLanguage,
+} from '../types/workspace';
 
 function timestampToIso(val: unknown): string {
   if (val instanceof Timestamp) {
@@ -571,6 +577,210 @@ export async function updateFeedbackStatusAsAdmin(
     await updateDoc(doc(requireFirestoreDb(), 'feedback', feedbackId), { status });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// =========================================================================
+// BRAND PROFILES (Per-user isolated subcollection: /users/{uid}/brandProfiles)
+// =========================================================================
+
+export async function fetchUserBrandProfiles(uid: string): Promise<BrandProfile[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'users', uid, 'brandProfiles'), limit(30));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: String(data.id || d.id),
+          brandName: String(data.brandName || ''),
+          businessDescription: String(data.businessDescription || ''),
+          tagline: String(data.tagline || ''),
+          logoDataUrl: typeof data.logoDataUrl === 'string' && data.logoDataUrl ? data.logoDataUrl : null,
+          logoName: typeof data.logoName === 'string' && data.logoName ? data.logoName : null,
+          primaryColor: String(data.primaryColor || '#6D28D9'),
+          secondaryColor: String(data.secondaryColor || '#18181B'),
+          accentColor: String(data.accentColor || '#F59E0B'),
+          headingFont: (data.headingFont || 'Plus Jakarta Sans') as BrandProfile['headingFont'],
+          bodyFont: (data.bodyFont || 'DM Sans') as BrandProfile['bodyFont'],
+          createdAt: timestampToIso(data.createdAt),
+          updatedAt: data.updatedAt ? timestampToIso(data.updatedAt) : null,
+        };
+      })
+      .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function syncUserBrandProfile(uid: string, profile: BrandProfile): Promise<void> {
+  if (!db) return;
+  const safeId = profile.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const ref = doc(db, 'users', uid, 'brandProfiles', safeId);
+  // Keep inline logo data URL under Firestore doc budget (~400 KB)
+  const safeLogoUrl =
+    profile.logoDataUrl && profile.logoDataUrl.length <= 400_000 ? profile.logoDataUrl : null;
+  try {
+    await setDoc(
+      ref,
+      {
+        id: safeId,
+        ownerId: uid,
+        brandName: profile.brandName.slice(0, 120),
+        businessDescription: (profile.businessDescription || '').slice(0, 600),
+        tagline: (profile.tagline || '').slice(0, 160),
+        logoDataUrl: safeLogoUrl,
+        logoName: profile.logoName ? profile.logoName.slice(0, 120) : null,
+        primaryColor: profile.primaryColor.slice(0, 24),
+        secondaryColor: profile.secondaryColor.slice(0, 24),
+        accentColor: (profile.accentColor || '#F59E0B').slice(0, 24),
+        headingFont: profile.headingFont,
+        bodyFont: profile.bodyFont,
+        createdAt: profile.createdAt || new Date().toISOString(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Non-blocking sync; local workspace remains authoritative until Firestore rules are published
+  }
+}
+
+export async function deleteUserBrandProfile(uid: string, profileId: string): Promise<void> {
+  if (!db) return;
+  const safeId = profileId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'brandProfiles', safeId));
+  } catch {
+    // Ignore if never synced
+  }
+}
+
+// =========================================================================
+// SOCIAL MEDIA PLANNER (/users/{uid}/socialPosts)
+// =========================================================================
+
+export async function fetchUserSocialPosts(uid: string): Promise<SocialPost[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'users', uid, 'socialPosts'), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: String(data.id || d.id),
+          title: String(data.title || 'Untitled Post'),
+          platform: (data.platform || 'instagram-post') as SocialPost['platform'],
+          caption: String(data.caption || ''),
+          hashtags: String(data.hashtags || ''),
+          scheduledDate: String(data.scheduledDate || new Date().toISOString().slice(0, 10)),
+          scheduledTime: String(data.scheduledTime || '10:00'),
+          status: (data.status || 'draft') as SocialPost['status'],
+          linkedProjectId: typeof data.linkedProjectId === 'string' ? data.linkedProjectId : null,
+          brandProfileId: typeof data.brandProfileId === 'string' ? data.brandProfileId : null,
+          notes: typeof data.notes === 'string' ? data.notes : '',
+          createdAt: timestampToIso(data.createdAt),
+          updatedAt: timestampToIso(data.updatedAt),
+        };
+      })
+      .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+  } catch {
+    return [];
+  }
+}
+
+export async function syncUserSocialPost(uid: string, post: SocialPost): Promise<void> {
+  if (!db) return;
+  const safeId = post.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const ref = doc(db, 'users', uid, 'socialPosts', safeId);
+  try {
+    await setDoc(
+      ref,
+      {
+        id: safeId,
+        ownerId: uid,
+        title: post.title.slice(0, 140),
+        platform: post.platform,
+        caption: post.caption.slice(0, 2200),
+        hashtags: post.hashtags.slice(0, 500),
+        scheduledDate: post.scheduledDate.slice(0, 16),
+        scheduledTime: post.scheduledTime.slice(0, 10),
+        status: post.status,
+        linkedProjectId: post.linkedProjectId ? post.linkedProjectId.slice(0, 128) : null,
+        brandProfileId: post.brandProfileId ? post.brandProfileId.slice(0, 128) : null,
+        notes: (post.notes || '').slice(0, 600),
+        createdAt: post.createdAt || new Date().toISOString(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Non-blocking sync
+  }
+}
+
+export async function deleteUserSocialPost(uid: string, postId: string): Promise<void> {
+  if (!db) return;
+  const safeId = postId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'socialPosts', safeId));
+  } catch {
+    // Ignore
+  }
+}
+
+// =========================================================================
+// CREATIVE CLOUD LIBRARY FOLDERS (/users/{uid}/libraryFolders)
+// =========================================================================
+
+export async function fetchUserLibraryFolders(uid: string): Promise<LibraryFolder[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'users', uid, 'libraryFolders'), limit(60));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: String(data.id || d.id),
+          name: String(data.name || 'Untitled Folder'),
+          createdAt: timestampToIso(data.createdAt),
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch {
+    return [];
+  }
+}
+
+export async function syncUserLibraryFolder(uid: string, folder: LibraryFolder): Promise<void> {
+  if (!db) return;
+  const safeId = folder.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  try {
+    await setDoc(
+      doc(db, 'users', uid, 'libraryFolders', safeId),
+      {
+        id: safeId,
+        ownerId: uid,
+        name: folder.name.slice(0, 80),
+        createdAt: folder.createdAt || new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Non-blocking sync
+  }
+}
+
+export async function deleteUserLibraryFolder(uid: string, folderId: string): Promise<void> {
+  if (!db) return;
+  const safeId = folderId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'libraryFolders', safeId));
+  } catch {
+    // Ignore
   }
 }
 

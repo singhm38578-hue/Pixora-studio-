@@ -125,7 +125,7 @@ export function CreateDesignScreen() {
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-[#52525B] dark:text-[#B4B4C0]">
             {createScreenMode === 'ai'
-              ? 'Describe your idea in English, Hindi, or Hinglish to generate a fully editable design layout.'
+              ? 'Generate an editable canvas layout (Mode A) or generate visual artwork for the editor (Mode B).'
               : 'Choose a ready-made format or set custom pixel dimensions to initialize a blank canvas.'}
           </p>
         </div>

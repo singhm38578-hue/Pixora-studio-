@@ -6,12 +6,27 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   AIServiceError,
-  generateAIDesignSpec,
   generateAIEditPlan,
+  generateAIImage,
+  generateMarketingCopy,
   generateSmartResizePlan,
+  generateVisualDesignWithImages,
   getAIHealthStatus,
   runAIQualityCheck,
+  runUploadedDesignQualityCheck,
 } from './server/aiService.ts';
+import {
+  acceptTeamInvite,
+  createTeamInvite,
+  createTeamWorkspace,
+  getTeamWorkspaceDetails,
+  listUserTeams,
+  removeSharedProjectFromTeam,
+  removeTeamMember,
+  shareProjectWithTeam,
+  TeamServiceError,
+  updateTeamMemberRole,
+} from './server/teamService.ts';
 import { deleteAuthenticatedUserAccount } from './server/accountDeletionService.ts';
 import { computeLiveAdminMetrics } from './server/adminService.ts';
 import {
@@ -34,11 +49,15 @@ import {
 import { PRIVATE_DISALLOW_PATHS, PUBLIC_INDEXABLE_ROUTES } from './src/lib/routes.ts';
 import { getPlanDisplayName, isPaidBillingCycle, isPaidPlanId } from './src/lib/saas/plans.ts';
 import type {
+  AIContentWriterRequest,
   EditDesignRequest,
   GenerateDesignRequest,
+  GenerateImageRequest,
   QualityCheckRequest,
   SmartResizeRequest,
+  UploadDesignCheckRequest,
 } from './src/types/ai.ts';
+import type { TeamRole } from './src/types/workspace.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -177,6 +196,43 @@ export function createApp(): express.Express {
     }
     next();
   });
+
+  // Route-scoped 6 MB JSON body parser ONLY for Uploaded Design Image Audit (keeps 1 MB limit everywhere else)
+  app.post(
+    '/api/ai/check-uploaded-design',
+    express.json({ limit: '6mb' }),
+    aiRateLimiter,
+    requireVerifiedAuth,
+    async (req, res) => {
+      const authUser = req.authUser!;
+      try {
+        const usageSnap = await enforceServerAIQuota(
+          authUser,
+          'ai_design_check',
+          'AI Design Checker (Uploaded Image)'
+        );
+        const body = (req.body ?? {}) as UploadDesignCheckRequest;
+        const result = await runUploadedDesignQualityCheck(body);
+        const quota = await recordSuccessfulAIUsage(authUser, usageSnap, {
+          eventType: 'ai_design_check',
+          feature: 'AI Design Checker (Uploaded Image)',
+          model: result.model,
+          tokenUsage: result.tokenUsage,
+        });
+        res.json({ report: result.report, model: result.model, quota });
+      } catch (err) {
+        if (err instanceof AIServiceError && err.payload.code !== 'FREE_QUOTA_EXCEEDED') {
+          void recordUsageLogOnly(authUser, {
+            eventType: 'ai_design_check',
+            feature: 'AI Design Checker (Uploaded Image)',
+            status: 'error',
+            errorCode: err.payload.code,
+          });
+        }
+        sendAIError(res, err);
+      }
+    }
+  );
 
   app.use(
     express.json({
@@ -339,19 +395,59 @@ export function createApp(): express.Express {
     try {
       const usageSnap = await enforceServerAIQuota(authUser, 'ai_generate', 'AI Design Generator');
       const body = (req.body ?? {}) as GenerateDesignRequest;
-      const result = await generateAIDesignSpec(body);
+      const result = await generateVisualDesignWithImages(body);
       const quota = await recordSuccessfulAIUsage(authUser, usageSnap, {
         eventType: 'ai_generate',
         feature: 'AI Design Generator',
         model: result.model,
         tokenUsage: result.tokenUsage,
       });
-      res.json({ ...result, quota });
+      res.json({
+        spec: result.spec,
+        model: result.model,
+        imageGeneration: result.imageGeneration,
+        quota,
+      });
     } catch (err) {
       if (err instanceof AIServiceError && err.payload.code !== 'FREE_QUOTA_EXCEEDED') {
         void recordUsageLogOnly(authUser, {
           eventType: 'ai_generate',
           feature: 'AI Design Generator',
+          status: 'error',
+          errorCode: err.payload.code,
+        });
+      }
+      sendAIError(res, err);
+    }
+  });
+
+  app.post('/api/ai/generate-image', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    try {
+      const usageSnap = await enforceServerAIQuota(authUser, 'ai_image', 'AI Image Generator');
+      const body = (req.body ?? {}) as GenerateImageRequest;
+      const result = await generateAIImage(body);
+      const quota = await recordSuccessfulAIUsage(authUser, usageSnap, {
+        eventType: 'ai_image',
+        feature: 'AI Image Generator',
+        model: result.model,
+        tokenUsage: result.tokenUsage,
+      });
+      res.json({
+        imageDataUrl: result.imageDataUrl,
+        mimeType: result.mimeType,
+        aspectRatio: result.aspectRatio,
+        width: result.width,
+        height: result.height,
+        model: result.model,
+        prompt: result.prompt,
+        quota,
+      });
+    } catch (err) {
+      if (err instanceof AIServiceError && err.payload.code !== 'FREE_QUOTA_EXCEEDED') {
+        void recordUsageLogOnly(authUser, {
+          eventType: 'ai_image',
+          feature: 'AI Image Generator',
           status: 'error',
           errorCode: err.payload.code,
         });
@@ -437,6 +533,202 @@ export function createApp(): express.Express {
       sendAIError(res, err);
     }
   });
+
+  app.post('/api/ai/content-writer', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    try {
+      const usageSnap = await enforceServerAIQuota(authUser, 'ai_writer', 'AI Content Writer');
+      const body = (req.body ?? {}) as AIContentWriterRequest;
+      const result = await generateMarketingCopy(body);
+      const quota = await recordSuccessfulAIUsage(authUser, usageSnap, {
+        eventType: 'ai_writer',
+        feature: 'AI Content Writer',
+        model: result.model,
+        tokenUsage: result.tokenUsage,
+      });
+      res.json({
+        outputs: result.outputs,
+        language: result.language,
+        tone: result.tone,
+        model: result.model,
+        quota,
+      });
+    } catch (err) {
+      if (err instanceof AIServiceError && err.payload.code !== 'FREE_QUOTA_EXCEEDED') {
+        void recordUsageLogOnly(authUser, {
+          eventType: 'ai_writer',
+          feature: 'AI Content Writer',
+          status: 'error',
+          errorCode: err.payload.code,
+        });
+      }
+      sendAIError(res, err);
+    }
+  });
+
+  // =========================================================================
+  // TEAM COLLABORATION WORKSPACES (Strict Server & Database RBAC)
+  // =========================================================================
+  const sendTeamError = (res: express.Response, err: unknown) => {
+    if (err instanceof TeamServiceError) {
+      res.status(err.status).json({
+        code: err.code,
+        error: err.message,
+        details: err.details,
+      });
+      return;
+    }
+    res.status(500).json({
+      code: 'TEAM_INTERNAL_ERROR',
+      error: 'Unexpected error while processing team workspace request.',
+    });
+  };
+
+  app.get('/api/teams', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    try {
+      const teams = await listUserTeams(req.authUser!);
+      res.json({ teams });
+    } catch (err) {
+      sendTeamError(res, err);
+    }
+  });
+
+  app.post('/api/teams', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { name?: string; description?: string; displayName?: string };
+      const team = await createTeamWorkspace(req.authUser!, {
+        name: String(body.name || ''),
+        description: typeof body.description === 'string' ? body.description : '',
+        displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
+      });
+      res.status(201).json({ team });
+    } catch (err) {
+      sendTeamError(res, err);
+    }
+  });
+
+  app.get('/api/teams/:teamId', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    try {
+      const team = await getTeamWorkspaceDetails(req.params.teamId, req.authUser!);
+      res.json({ team });
+    } catch (err) {
+      sendTeamError(res, err);
+    }
+  });
+
+  app.post('/api/teams/:teamId/invites', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { email?: string; role?: TeamRole };
+      const result = await createTeamInvite(
+        req.params.teamId,
+        req.authUser!,
+        {
+          email: String(body.email || ''),
+          role: (body.role || 'viewer') as TeamRole,
+        },
+        resolvePublicBaseUrl(req)
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      sendTeamError(res, err);
+    }
+  });
+
+  app.post(
+    '/api/teams/:teamId/invites/:inviteId/accept',
+    aiRateLimiter,
+    requireVerifiedAuth,
+    async (req, res) => {
+      try {
+        const body = (req.body ?? {}) as { displayName?: string };
+        const result = await acceptTeamInvite(
+          req.params.teamId,
+          req.params.inviteId,
+          req.authUser!,
+          typeof body.displayName === 'string' ? body.displayName : undefined
+        );
+        res.json(result);
+      } catch (err) {
+        sendTeamError(res, err);
+      }
+    }
+  );
+
+  app.patch(
+    '/api/teams/:teamId/members/:memberUid',
+    aiRateLimiter,
+    requireVerifiedAuth,
+    async (req, res) => {
+      try {
+        const body = (req.body ?? {}) as { role?: TeamRole };
+        const member = await updateTeamMemberRole(
+          req.params.teamId,
+          req.params.memberUid,
+          (body.role || 'viewer') as TeamRole,
+          req.authUser!
+        );
+        res.json({ member });
+      } catch (err) {
+        sendTeamError(res, err);
+      }
+    }
+  );
+
+  app.delete(
+    '/api/teams/:teamId/members/:memberUid',
+    aiRateLimiter,
+    requireVerifiedAuth,
+    async (req, res) => {
+      try {
+        await removeTeamMember(req.params.teamId, req.params.memberUid, req.authUser!);
+        res.json({ ok: true });
+      } catch (err) {
+        sendTeamError(res, err);
+      }
+    }
+  );
+
+  app.post('/api/teams/:teamId/projects', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        projectId?: string;
+        name?: string;
+        formatLabel?: string;
+        width?: number;
+        height?: number;
+        thumbnail?: string;
+      };
+      const project = await shareProjectWithTeam(req.params.teamId, req.authUser!, {
+        projectId: String(body.projectId || ''),
+        name: String(body.name || ''),
+        formatLabel: typeof body.formatLabel === 'string' ? body.formatLabel : undefined,
+        width: typeof body.width === 'number' ? body.width : undefined,
+        height: typeof body.height === 'number' ? body.height : undefined,
+        thumbnail: typeof body.thumbnail === 'string' ? body.thumbnail : undefined,
+      });
+      res.status(201).json({ project });
+    } catch (err) {
+      sendTeamError(res, err);
+    }
+  });
+
+  app.delete(
+    '/api/teams/:teamId/projects/:projectId',
+    aiRateLimiter,
+    requireVerifiedAuth,
+    async (req, res) => {
+      try {
+        await removeSharedProjectFromTeam(
+          req.params.teamId,
+          req.params.projectId,
+          req.authUser!
+        );
+        res.json({ ok: true });
+      } catch (err) {
+        sendTeamError(res, err);
+      }
+    }
+  );
 
   // =========================================================================
   // SUBSCRIPTION & BILLING ARCHITECTURE (Strictly Honest — No Fake Payments)

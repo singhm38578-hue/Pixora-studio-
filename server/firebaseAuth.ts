@@ -33,8 +33,26 @@ const REQUIRED_PUBLIC_ENV_PAIRS: Array<{
   { envKey: 'VITE_FIREBASE_APP_ID', field: 'appId' },
 ];
 
-function cleanEnv(name: string): string {
-  const val = (process.env[name] || '').trim();
+function sanitizeEnvString(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let val = raw.trim();
+  if (!val) return '';
+
+  // Safely strip accidental copy-paste wrappers from Firebase Console JS snippets
+  // (e.g. `"AIza...",`, `'AIza...',`, `AIza...,`, or surrounding whitespace/semicolons).
+  for (let i = 0; i < 3; i += 1) {
+    const prev = val;
+    val = val.trim().replace(/[,;]+$/, '').trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'")) ||
+      (val.startsWith('`') && val.endsWith('`'))
+    ) {
+      val = val.slice(1, -1).trim();
+    }
+    if (val === prev) break;
+  }
+
   if (
     !val ||
     val.startsWith('MY_FIREBASE_') ||
@@ -42,6 +60,14 @@ function cleanEnv(name: string): string {
     val === 'undefined' ||
     val === 'null'
   ) {
+    return '';
+  }
+  return val;
+}
+
+function cleanEnv(name: string): string {
+  const val = sanitizeEnvString(process.env[name]);
+  if (name === 'VITE_FIREBASE_API_KEY' && val && /[\s,"'`]/.test(val)) {
     return '';
   }
   return val;

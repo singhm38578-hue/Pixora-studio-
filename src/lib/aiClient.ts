@@ -1,6 +1,8 @@
 import { getAuthHeaders } from './firebase';
 import type {
   AIApiErrorPayload,
+  AIContentWriterRequest,
+  AIContentWriterResponse,
   AIErrorCode,
   AIHealthStatus,
   AIQuotaInfo,
@@ -8,10 +10,14 @@ import type {
   EditDesignResponse,
   GenerateDesignRequest,
   GenerateDesignResponse,
+  GenerateImageRequest,
+  GenerateImageResponse,
   QualityCheckRequest,
   QualityCheckResponse,
   SmartResizeRequest,
   SmartResizeResponse,
+  UploadDesignCheckRequest,
+  UploadDesignCheckResponse,
 } from '../types/ai';
 import type { AdminMetricsResponse, BillingCycle, CurrencyCode, PaidPlanId } from '../types/saas';
 
@@ -95,11 +101,21 @@ export async function fetchAIHealth(): Promise<AIHealthStatus & { gatewayConfigu
   try {
     const response = await fetch('/api/ai/health');
     if (!response.ok) {
-      return { configured: false, model: 'gemini-4-hydrogen', provider: 'Google Gemini' };
+      return {
+        configured: false,
+        model: 'gemini-3.5-flash-lite',
+        imageModel: 'gemini-3.1-flash-lite-image',
+        provider: 'Google Gemini',
+      };
     }
     return (await response.json()) as AIHealthStatus & { gatewayConfigured?: boolean };
   } catch {
-    return { configured: false, model: 'gemini-4-hydrogen', provider: 'Google Gemini' };
+    return {
+      configured: false,
+      model: 'gemini-3.5-flash-lite',
+      imageModel: 'gemini-3.1-flash-lite-image',
+      provider: 'Google Gemini',
+    };
   }
 }
 
@@ -108,6 +124,15 @@ export function requestGenerateDesign(
 ): Promise<GenerateDesignResponse> {
   return postAI<GenerateDesignRequest, GenerateDesignResponse>(
     '/api/ai/generate-design',
+    payload
+  );
+}
+
+export function requestGenerateImage(
+  payload: GenerateImageRequest
+): Promise<GenerateImageResponse> {
+  return postAI<GenerateImageRequest, GenerateImageResponse>(
+    '/api/ai/generate-image',
     payload
   );
 }
@@ -126,6 +151,24 @@ export function requestSmartResize(
   payload: SmartResizeRequest
 ): Promise<SmartResizeResponse> {
   return postAI<SmartResizeRequest, SmartResizeResponse>('/api/ai/smart-resize', payload);
+}
+
+export function requestAIContentWriter(
+  payload: AIContentWriterRequest
+): Promise<AIContentWriterResponse> {
+  return postAI<AIContentWriterRequest, AIContentWriterResponse>(
+    '/api/ai/content-writer',
+    payload
+  );
+}
+
+export function requestUploadedDesignCheck(
+  payload: UploadDesignCheckRequest
+): Promise<UploadDesignCheckResponse> {
+  return postAI<UploadDesignCheckRequest, UploadDesignCheckResponse>(
+    '/api/ai/check-uploaded-design',
+    payload
+  );
 }
 
 export async function requestBillingCheckoutIntent(params: {

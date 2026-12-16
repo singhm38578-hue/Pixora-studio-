@@ -10,8 +10,13 @@ export interface TranslationDictionary {
     create: string;
     templates: string;
     projects: string;
+    writer: string;
+    bgRemover: string;
+    designChecker: string;
+    planner: string;
     library: string;
     brand: string;
+    teams: string;
     plans: string;
     account: string;
     settings: string;
@@ -22,6 +27,7 @@ export interface TranslationDictionary {
     help: string;
     privacy: string;
     terms: string;
+    toolsGroup: string;
     workspaceGroup: string;
     more: string;
     signIn: string;
@@ -84,8 +90,13 @@ const EN: TranslationDictionary = {
     create: 'Create Design',
     templates: 'Templates',
     projects: 'My Projects',
-    library: 'Creative Library',
+    writer: 'AI Content Writer',
+    bgRemover: 'Background Remover',
+    designChecker: 'AI Design Checker',
+    planner: 'Social Planner',
+    library: 'Cloud Library',
     brand: 'Brand Workspace',
+    teams: 'Team Workspace',
     plans: 'Pricing & Plans',
     account: 'Account',
     settings: 'Settings',
@@ -96,6 +107,7 @@ const EN: TranslationDictionary = {
     help: 'Help / FAQ',
     privacy: 'Privacy Policy',
     terms: 'Terms of Service',
+    toolsGroup: 'Creative Tools',
     workspaceGroup: 'Workspace',
     more: 'More',
     signIn: 'Sign In',
@@ -107,23 +119,23 @@ const EN: TranslationDictionary = {
     eyebrow: 'PIXORA STUDIO · Simple to Use. Powerful to Create.',
     headline: 'Turn Your Ideas Into Professional Designs.',
     subtitle:
-      'Create social posts, posters, YouTube thumbnails, and business promotions in a fast browser editor with real editable templates, Hindi & English typography, and optional AI layout assistance.',
-    primaryCta: 'Create Design',
-    secondaryCta: 'Explore Templates',
-    aiQuickLink: 'Generate with AI',
+      'Create social posts, stories, YouTube thumbnails, business posters, marketing ads, and festival greetings in a fast browser editor with ready-to-edit templates, Hindi & English typography, and AI design tools.',
+    primaryCta: 'Start Creating',
+    secondaryCta: 'Browse Templates',
+    aiQuickLink: 'AI Design Generator',
   },
   templates: {
-    sectionTitle: 'Featured Templates',
+    sectionTitle: 'Ready-to-Edit Templates',
     sectionSubtitle:
       'Every template opens as an editable copy in the canvas editor—customize text, photos, shapes, colors, and layers while keeping the original intact.',
-    searchPlaceholder: 'Search templates (e.g. restaurant, Hindi, poster, YouTube)...',
+    searchPlaceholder: 'Search templates (e.g. Instagram, poster, Holi, YouTube, ad)...',
     favoritesLabel: 'Saved',
     sortFeatured: 'Featured',
     sortRecent: 'Recently Added',
     sortMostUsed: 'Most Used by You',
     preview: 'Preview',
     useTemplate: 'Use Template',
-    viewAllTemplates: 'View full catalog',
+    viewAllTemplates: 'View full gallery',
     emptyTitle: 'No templates match this filter yet',
     emptyDescription:
       'Try clearing your search terms or switching to another category to browse all available editable templates.',
@@ -138,12 +150,12 @@ const EN: TranslationDictionary = {
   },
   home: {
     quickActions: 'Quick Actions',
-    recentProjects: 'Recent Projects',
+    recentProjects: 'Recently Created Projects',
     viewAll: 'View all',
-    noProjectsTitle: 'No saved projects yet',
+    noProjectsTitle: 'No projects created yet',
     noProjectsDesc:
-      'Pick any template above, start a blank canvas, or generate a layout with AI. Your editable designs appear here.',
-    startFirstDesign: 'Start First Design',
+      'Pick any template above, start a blank canvas, or generate a layout with AI. Your editable designs appear here automatically.',
+    startFirstDesign: 'Start Creating',
     creativeLibrary: 'Creative Library',
     openLibrary: 'Open library',
   },
@@ -163,8 +175,13 @@ const HI: TranslationDictionary = {
     create: 'नया डिज़ाइन बनाएँ',
     templates: 'टेम्पलेट्स',
     projects: 'मेरे प्रोजेक्ट्स',
-    library: 'क्रिएटिव लाइब्रेरी',
+    writer: 'AI कंटेंट राइटर',
+    bgRemover: 'बैकग्राउंड रिमूवर',
+    designChecker: 'AI डिज़ाइन चेकर',
+    planner: 'सोशल प्लानर',
+    library: 'क्लाउड लाइब्रेरी',
     brand: 'ब्रांड वर्कस्पेस',
+    teams: 'टीम वर्कस्पेस',
     plans: 'प्लान और मूल्य',
     account: 'अकाउंट',
     settings: 'सेटिंग्स',
@@ -175,6 +192,7 @@ const HI: TranslationDictionary = {
     help: 'सहायता / FAQ',
     privacy: 'गोपनीयता नीति',
     terms: 'सेवा की शर्तें',
+    toolsGroup: 'क्रिएटिव टूल्स',
     workspaceGroup: 'वर्कस्पेस',
     more: 'अधिक',
     signIn: 'साइन इन',

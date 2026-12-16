@@ -103,7 +103,7 @@ export function TemplateDiscoverySection({
 
   const visibleTemplates =
     compactHomeMode && activeCategory === 'all' && !searchQuery.trim() && !favoritesOnly
-      ? filteredTemplates.slice(0, 8)
+      ? filteredTemplates.slice(0, 6)
       : filteredTemplates;
 
   const resetFilters = () => {
@@ -217,7 +217,7 @@ export function TemplateDiscoverySection({
         </div>
       </div>
 
-      {/* Category Filter Tabs (All 10 Categories) */}
+      {/* Category Filter Tabs */}
       <div
         role="tablist"
         aria-label="Template categories"
@@ -244,7 +244,7 @@ export function TemplateDiscoverySection({
         })}
       </div>
 
-      {/* Template Grid or Honest Empty State */}
+      {/* Template Grid — 3 columns across Desktop, Tablet, and Compact Mobile without overflow */}
       {visibleTemplates.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#D4D4DC] bg-white px-6 py-12 text-center dark:border-[#363645] dark:bg-[#15151B]">
           <h3 className="font-display text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
@@ -262,85 +262,87 @@ export function TemplateDiscoverySection({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:gap-5">
           {visibleTemplates.map((template) => {
             const isFavorite = favoriteTemplateIds.includes(template.id);
             const usedCount = templateUsageCounts[template.id] ?? 0;
             return (
               <article
                 key={template.id}
-                className="group flex flex-col overflow-hidden rounded-xl border border-[#E4E4E8] bg-white transition-studio hover:border-[#6D28D9]/45 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
+                className="group flex min-w-0 flex-col overflow-hidden rounded-lg border border-[#E4E4E8] bg-white transition-studio hover:border-[#6D28D9]/45 sm:rounded-xl dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
               >
-                <div className="relative flex h-52 items-center justify-center border-b border-[#E4E4E8] bg-[#F4F4F6] p-4 dark:border-[#272732] dark:bg-[#1C1C24]">
+                <div className="relative aspect-[4/5] w-full overflow-hidden border-b border-[#E4E4E8] bg-[#F4F4F6] dark:border-[#272732] dark:bg-[#1C1C24]">
                   <button
                     type="button"
                     onClick={() => setPreviewTemplate(template)}
                     aria-label={`Preview ${template.title}`}
-                    className="flex h-full w-full items-center justify-center"
+                    className="block h-full w-full overflow-hidden transition-transform duration-200 group-hover:scale-[1.02]"
                   >
                     <TemplateArtboard
                       template={template}
                       compact
-                      className="max-h-full max-w-full rounded-sm shadow-xs transition-studio group-hover:scale-[1.02]"
-                    />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => toggleTemplateFavorite(template.id)}
-                    aria-label={
-                      isFavorite
-                        ? `Remove ${template.title} from saved templates`
-                        : `Save ${template.title} template`
-                    }
-                    aria-pressed={isFavorite}
-                    className="absolute top-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-lg border border-[#E4E4E8] bg-white/95 text-[#52525B] transition-studio hover:text-[#6D28D9] dark:border-[#272732] dark:bg-[#15151B]/95 dark:text-[#B4B4C0] dark:hover:text-[#C4B5FD]"
-                  >
-                    <Heart
-                      className={`h-3.5 w-3.5 ${
-                        isFavorite
-                          ? 'fill-[#6D28D9] text-[#6D28D9] dark:fill-[#A78BFA] dark:text-[#A78BFA]'
-                          : ''
-                      }`}
+                      fillContainer
+                      className="h-full w-full"
                     />
                   </button>
                 </div>
 
-                <div className="flex flex-1 flex-col justify-between p-4">
-                  <div>
-                    <p className="truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
-                      {getCategoryLabel(template.category)} · {template.formatLabel}
-                    </p>
+                <div className="flex min-w-0 flex-1 flex-col justify-between p-2 sm:p-3.5 lg:p-4">
+                  <div className="min-w-0">
+                    <div className="flex items-center justify-between gap-1">
+                      <p className="truncate text-[10px] text-[#71717A] sm:text-xs dark:text-[#8A8A98]">
+                        {getCategoryLabel(template.category)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => toggleTemplateFavorite(template.id)}
+                        aria-label={
+                          isFavorite
+                            ? `Remove ${template.title} from saved templates`
+                            : `Save ${template.title} template`
+                        }
+                        aria-pressed={isFavorite}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#71717A] transition-studio hover:bg-[#F4F4F6] hover:text-[#6D28D9] sm:h-7 sm:w-7 dark:text-[#8A8A98] dark:hover:bg-[#24242F] dark:hover:text-[#C4B5FD]"
+                      >
+                        <Heart
+                          className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${
+                            isFavorite
+                              ? 'fill-[#6D28D9] text-[#6D28D9] dark:fill-[#A78BFA] dark:text-[#A78BFA]'
+                              : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setPreviewTemplate(template)}
-                      className="mt-1 line-clamp-1 text-left font-display text-sm font-semibold text-[#18181B] transition-studio hover:text-[#6D28D9] dark:text-[#F4F4F5] dark:hover:text-[#C4B5FD]"
+                      className="mt-0.5 line-clamp-1 w-full text-left font-display text-[11px] font-semibold text-[#18181B] transition-studio hover:text-[#6D28D9] sm:mt-1 sm:text-sm dark:text-[#F4F4F5] dark:hover:text-[#C4B5FD]"
                     >
                       {template.title}
                     </button>
-                    <p className="mt-1 font-mono-tabular text-[11px] text-[#71717A] dark:text-[#8A8A98]">
+                    <p className="mt-1 hidden font-mono-tabular text-[11px] text-[#71717A] sm:block dark:text-[#8A8A98]">
                       {template.width} × {template.height} px
                       {template.language === 'hi' ? ' · हिन्दी' : ''}
                       {usedCount > 0 ? ` · Used ${usedCount}×` : ''}
                     </p>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#E4E4E8] pt-3 dark:border-[#272732]">
+                  <div className="mt-2 flex flex-col gap-1 border-t border-[#E4E4E8] pt-2 sm:mt-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:pt-3 dark:border-[#272732]">
                     <button
                       type="button"
                       onClick={() => setPreviewTemplate(template)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#52525B] transition-studio hover:text-[#18181B] dark:text-[#B4B4C0] dark:hover:text-[#F4F4F5]"
+                      className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-md border border-[#E4E4E8] px-1.5 py-1 text-[10px] font-medium text-[#52525B] transition-studio hover:text-[#18181B] sm:min-h-0 sm:border-0 sm:px-0 sm:py-0 sm:text-xs dark:border-[#272732] dark:text-[#B4B4C0] dark:hover:text-[#F4F4F5]"
                     >
-                      <Eye className="h-3.5 w-3.5" />
-                      {t.templates.preview}
+                      <Eye className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+                      <span className="truncate">{t.templates.preview}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleUseTemplate(template)}
-                      className="inline-flex items-center gap-1 rounded-md bg-[#6D28D9] px-2.5 py-1.5 text-xs font-medium text-white transition-studio hover:bg-[#5B21B6] whitespace-nowrap dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
+                      className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-md bg-[#6D28D9] px-1.5 py-1 text-[10px] font-medium text-white transition-studio hover:bg-[#5B21B6] sm:min-h-0 sm:px-2.5 sm:py-1.5 sm:text-xs sm:whitespace-nowrap dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
                     >
-                      {t.templates.useTemplate}
-                      <ArrowRight className="h-3 w-3" />
+                      <span className="truncate">{t.templates.useTemplate}</span>
+                      <ArrowRight className="hidden h-3 w-3 shrink-0 sm:inline" />
                     </button>
                   </div>
                 </div>
@@ -380,11 +382,15 @@ export function TemplateDiscoverySection({
             className="grid w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-xl border border-[#E4E4E8] bg-white shadow-xl md:grid-cols-12 dark:border-[#272732] dark:bg-[#15151B]"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex min-h-[240px] items-center justify-center border-b border-[#E4E4E8] bg-[#F4F4F6] p-6 md:col-span-6 md:min-h-[420px] md:border-r md:border-b-0 dark:border-[#272732] dark:bg-[#1C1C24]">
+            <div className="flex h-[280px] items-center justify-center border-b border-[#E4E4E8] bg-[#F4F4F6] p-5 md:col-span-6 md:h-auto md:min-h-[420px] md:border-r md:border-b-0 md:p-6 dark:border-[#272732] dark:bg-[#1C1C24]">
               <TemplateArtboard
                 template={previewTemplate}
                 compact={false}
-                className="max-h-[340px] max-w-full rounded-sm shadow-sm"
+                className={
+                  previewTemplate.width >= previewTemplate.height
+                    ? 'w-full max-w-[340px] max-h-full rounded-sm shadow-md'
+                    : 'h-full max-h-[360px] max-w-full rounded-sm shadow-md'
+                }
               />
             </div>
 
