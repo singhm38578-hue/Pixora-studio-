@@ -12,9 +12,19 @@ import {
   generateSmartResizePlan,
   generateVisualDesignWithImages,
   getAIHealthStatus,
+  isPaidAIMediaEnabled,
   runAIQualityCheck,
   runUploadedDesignQualityCheck,
 } from './server/aiService.ts';
+import {
+  BetaAccessServiceError,
+  checkUserBetaAccess,
+  deleteBetaTester,
+  getBetaAllowlistConfigInfo,
+  listBetaTesters,
+  normalizeBetaEmail,
+  upsertBetaTester,
+} from './server/betaAccessService.ts';
 import {
   acceptTeamInvite,
   createTeamInvite,
@@ -32,6 +42,7 @@ import { computeLiveAdminMetrics } from './server/adminService.ts';
 import {
   getPublicFirebaseWebConfig,
   getServerFirebaseStatus,
+  isCloudStorageEnabled,
   isServerFirebaseConfigured,
   isVerifiedAdminUser,
   verifyFirebaseBearerToken,
@@ -47,7 +58,15 @@ import {
   recordVerifiedActivityEvent,
   recordVerifiedErrorReport,
 } from './server/quotaService.ts';
-import { PRIVATE_DISALLOW_PATHS, PUBLIC_INDEXABLE_ROUTES } from './src/lib/routes.ts';
+import {
+  isPrivateNoindexPath,
+  normalizePathname,
+  OG_IMAGE_URL,
+  PRIVATE_DISALLOW_PATHS,
+  PRODUCTION_BASE_URL,
+  PUBLIC_INDEXABLE_ROUTES,
+  resolveRouteMetaForPath,
+} from './src/lib/routes.ts';
 import { getPlanDisplayName, isPaidBillingCycle, isPaidPlanId } from './src/lib/saas/plans.ts';
 import type {
   AIContentWriterRequest,
@@ -132,6 +151,37 @@ async function requireVerifiedAuth(
   next();
 }
 
+async function requireBetaAccess(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): Promise<void> {
+  const user = req.authUser;
+  if (!user) {
+    res.status(401).json({
+      code: 'AUTH_REQUIRED',
+      error: 'Please sign in with your Google account first.',
+      retryable: false,
+    });
+    return;
+  }
+
+  const access = await checkUserBetaAccess(user);
+  if (!access.allowed) {
+    res.status(403).json({
+      code: 'BETA_ACCESS_REQUIRED',
+      error:
+        access.reason ||
+        'PIXORA STUDIO is currently in closed beta for approved tester email accounts only.',
+      betaMode: access.mode,
+      retryable: false,
+    });
+    return;
+  }
+
+  next();
+}
+
 function serializeSafeInlineJson(value: unknown): string {
   return JSON.stringify(value)
     .replace(/</g, '\\u003c')
@@ -141,7 +191,106 @@ function serializeSafeInlineJson(value: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
-function injectPublicFirebaseConfigIntoHtml(html: string): string {
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function isStaticAssetRequest(pathname: string): boolean {
+  const normalized = normalizePathname(pathname);
+  if (
+    normalized.startsWith('/assets/') ||
+    normalized.startsWith('/src/') ||
+    normalized.startsWith('/@') ||
+    normalized.startsWith('/node_modules/')
+  ) {
+    return true;
+  }
+  return /\.(?:js|mjs|ts|tsx|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|json|txt|xml)$/i.test(
+    normalized
+  );
+}
+
+function injectPageContextIntoHtml(rawHtml: string, reqPath: string): string {
+  const normalizedPath = normalizePathname(reqPath);
+  const routeMeta = resolveRouteMetaForPath(normalizedPath);
+  const isPrivate = isPrivateNoindexPath(normalizedPath);
+
+  let html = rawHtml;
+
+  const title = routeMeta?.title ?? (isPrivate ? 'Workspace – PIXORA STUDIO' : 'PIXORA STUDIO – AI Design & Creative Studio');
+  const description =
+    routeMeta?.description ??
+    'Create social posts, posters, and thumbnails in PIXORA STUDIO—a closed-beta AI design workspace with 18 editable templates, brand kits, and photo tools.';
+  const robotsContent = isPrivate ? 'noindex, nofollow' : 'index, follow';
+
+  html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(title)}</title>`);
+  html = html.replace(
+    /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="description" content="${escapeHtmlAttr(description)}" />`
+  );
+  html = html.replace(
+    /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="robots" content="${robotsContent}" />`
+  );
+
+  if (isPrivate) {
+    html = html.replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>\s*/i, '');
+    html = html.replace(
+      /<div id="root">[\s\S]*?<\/div>\s*(?=<script type="module")/i,
+      `<div id="root">\n      <main style="max-width: 640px; margin: 48px auto; padding: 24px; font-family: system-ui, sans-serif;">\n        <h1>${escapeHtmlAttr(title)}</h1>\n        <p>Sign in with an approved closed-beta Google account to access private workspace tools and saved designs.</p>\n      </main>\n    </div>\n    `
+    );
+  } else {
+    const publicPath = routeMeta?.path || '/';
+    const canonicalUrl = publicPath === '/' ? `${PRODUCTION_BASE_URL}/` : `${PRODUCTION_BASE_URL}${publicPath}`;
+    html = html.replace(
+      /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+      `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`
+    );
+    html = html.replace(
+      /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`
+    );
+    html = html.replace(
+      /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`
+    );
+    html = html.replace(
+      /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`
+    );
+    html = html.replace(
+      /<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:image" content="${escapeHtmlAttr(OG_IMAGE_URL)}" />`
+    );
+    html = html.replace(
+      /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:title" content="${escapeHtmlAttr(title)}" />`
+    );
+    html = html.replace(
+      /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:description" content="${escapeHtmlAttr(description)}" />`
+    );
+    html = html.replace(
+      /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:image" content="${escapeHtmlAttr(OG_IMAGE_URL)}" />`
+    );
+
+    if (publicPath !== '/' && routeMeta) {
+      html = html.replace(
+        /<h1>PIXORA STUDIO – AI Design &amp; Creative Studio<\/h1>/i,
+        `<h1>${escapeHtmlAttr(routeMeta.title)}</h1>`
+      );
+      html = html.replace(
+        /<p>\s*Create social posts, posters, YouTube thumbnails,[\s\S]*?<\/p>/i,
+        `<p>${escapeHtmlAttr(routeMeta.description)}</p>`
+      );
+    }
+  }
+
   const pub = getPublicFirebaseWebConfig();
   const payload = pub.config ? pub.config : null;
   const scriptTag = `<script>window.__PIXORA_FIREBASE_CONFIG__=${serializeSafeInlineJson(payload)};</script>`;
@@ -163,18 +312,16 @@ function sendAIError(res: express.Response, err: unknown): void {
   });
 }
 
-function resolvePublicBaseUrl(req: express.Request): string {
-  const configured = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  if (configured && configured !== 'MY_APP_URL' && /^https?:\/\//i.test(configured)) {
-    return configured;
+function resolvePublicBaseUrl(_req: express.Request): string {
+  const configuredPublic = (process.env.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+  if (
+    configuredPublic &&
+    /^https?:\/\//i.test(configuredPublic) &&
+    !/^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?$/i.test(configuredPublic)
+  ) {
+    return configuredPublic;
   }
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
-    .split(',')[0]
-    .trim();
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000')
-    .split(',')[0]
-    .trim();
-  return `${proto}://${host}`;
+  return PRODUCTION_BASE_URL;
 }
 
 export function createApp(): express.Express {
@@ -188,10 +335,10 @@ export function createApp(): express.Express {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
-    const normalizedPath = req.path.replace(/\/+$/, '') || '/';
+    const normalizedPath = normalizePathname(req.path);
     if (
       normalizedPath.startsWith('/api') ||
-      PRIVATE_DISALLOW_PATHS.includes(normalizedPath)
+      (!isStaticAssetRequest(normalizedPath) && isPrivateNoindexPath(normalizedPath))
     ) {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
@@ -204,6 +351,7 @@ export function createApp(): express.Express {
     express.json({ limit: '6mb' }),
     aiRateLimiter,
     requireVerifiedAuth,
+    requireBetaAccess,
     async (req, res) => {
       const authUser = req.authUser!;
       try {
@@ -292,6 +440,9 @@ export function createApp(): express.Express {
     res.json({
       ...getAIHealthStatus(),
       gatewayConfigured: isPaymentGatewayConfigured(),
+      paidAiMediaEnabled: isPaidAIMediaEnabled(),
+      cloudStorageEnabled: isCloudStorageEnabled(),
+      betaAccessMode: 'allowlist',
       firebaseConfigured: firebaseStatus.clientConfigReady,
       firebaseProjectId: firebaseStatus.projectId,
       firestoreDatabaseId: firebaseStatus.databaseId,
@@ -307,12 +458,37 @@ export function createApp(): express.Express {
       missingKeys: pub.missingKeys,
       projectId: pub.projectId,
       databaseId: pub.databaseId,
+      storageEnabled: isCloudStorageEnabled(),
       config: pub.config,
     });
   });
 
+  // Server-enforced closed-beta allowlist verification for the currently authenticated caller
+  // Returns ONLY caller's own boolean access status and own verified email — never exposes other testers' emails.
+  app.get('/api/beta/access-status', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    try {
+      const authUser = req.authUser!;
+      const access = await checkUserBetaAccess(authUser);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        checked: true,
+        ...access,
+        verifiedEmail: authUser.email ? normalizeBetaEmail(authUser.email) : undefined,
+      });
+    } catch {
+      res.status(500).json({
+        checked: true,
+        allowed: false,
+        isAdmin: false,
+        mode: 'allowlist',
+        source: 'none',
+        reason: 'Unable to verify closed-beta access status right now.',
+      });
+    }
+  });
+
   // Account Quota & Plan Verification
-  app.get('/api/account/quota', requireVerifiedAuth, async (req, res) => {
+  app.get('/api/account/quota', requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     try {
       const summary = await getServerQuotaSummary(req.authUser!);
       res.json(summary);
@@ -326,7 +502,7 @@ export function createApp(): express.Express {
   });
 
   // Authoritative Non-AI Activity Logging (exports, project creation, shares — AI events rejected)
-  app.post('/api/account/activity', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.post('/api/account/activity', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     const body = (req.body ?? {}) as {
       eventType?: string;
       feature?: string;
@@ -357,8 +533,8 @@ export function createApp(): express.Express {
     res.json(result);
   });
 
-  // Sanitized Client & UI Error Telemetry (Verified Auth + Rate Limited — zero PII/secrets)
-  app.post('/api/account/error-report', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  // Sanitized Client & UI Error Telemetry (Verified Auth + Beta Allowlist + Rate Limited — zero PII/secrets)
+  app.post('/api/account/error-report', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     const body = (req.body ?? {}) as { feature?: string; errorCode?: string };
     const feature = String(body.feature || '').trim();
     const errorCode = String(body.errorCode || '').trim();
@@ -411,8 +587,8 @@ export function createApp(): express.Express {
     });
   });
 
-  // Protected AI Design Endpoints (Verified Auth + Server Quota Enforcement + Token Logging)
-  app.post('/api/ai/generate-design', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  // Protected AI Design Endpoints (Verified Auth + Beta Allowlist + Server Quota + Token Logging)
+  app.post('/api/ai/generate-design', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     const authUser = req.authUser!;
     try {
       const usageSnap = await enforceServerAIQuota(authUser, 'ai_generate', 'AI Design Generator');
@@ -443,7 +619,16 @@ export function createApp(): express.Express {
     }
   });
 
-  app.post('/api/ai/generate-image', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.post('/api/ai/generate-image', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
+    if (!isPaidAIMediaEnabled()) {
+      res.status(503).json({
+        code: 'PAID_MEDIA_DISABLED',
+        error:
+          'Paid AI image and video generation are disabled during the zero-budget beta. Upload your own shop or product photo instead.',
+        retryable: false,
+      });
+      return;
+    }
     const authUser = req.authUser!;
     try {
       const usageSnap = await enforceServerAIQuota(authUser, 'ai_image', 'AI Image Generator');
@@ -478,7 +663,7 @@ export function createApp(): express.Express {
     }
   });
 
-  app.post('/api/ai/edit-design', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.post('/api/ai/edit-design', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     const authUser = req.authUser!;
     try {
       const usageSnap = await enforceServerAIQuota(authUser, 'ai_edit', 'Talk to Your Design');
@@ -504,7 +689,7 @@ export function createApp(): express.Express {
     }
   });
 
-  app.post('/api/ai/check-quality', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.post('/api/ai/check-quality', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     const authUser = req.authUser!;
     try {
       const usageSnap = await enforceServerAIQuota(authUser, 'ai_quality', 'AI Quality Checker');
@@ -530,7 +715,7 @@ export function createApp(): express.Express {
     }
   });
 
-  app.post('/api/ai/smart-resize', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.post('/api/ai/smart-resize', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     const authUser = req.authUser!;
     try {
       const usageSnap = await enforceServerAIQuota(authUser, 'ai_resize', 'Smart Resize');
@@ -556,7 +741,7 @@ export function createApp(): express.Express {
     }
   });
 
-  app.post('/api/ai/content-writer', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.post('/api/ai/content-writer', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     const authUser = req.authUser!;
     try {
       const usageSnap = await enforceServerAIQuota(authUser, 'ai_writer', 'AI Content Writer');
@@ -606,7 +791,7 @@ export function createApp(): express.Express {
     });
   };
 
-  app.get('/api/teams', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.get('/api/teams', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     try {
       const teams = await listUserTeams(req.authUser!);
       res.json({ teams });
@@ -615,7 +800,7 @@ export function createApp(): express.Express {
     }
   });
 
-  app.post('/api/teams', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.post('/api/teams', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     try {
       const body = (req.body ?? {}) as { name?: string; description?: string; displayName?: string };
       const team = await createTeamWorkspace(req.authUser!, {
@@ -629,7 +814,7 @@ export function createApp(): express.Express {
     }
   });
 
-  app.get('/api/teams/:teamId', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.get('/api/teams/:teamId', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     try {
       const team = await getTeamWorkspaceDetails(req.params.teamId, req.authUser!);
       res.json({ team });
@@ -638,7 +823,7 @@ export function createApp(): express.Express {
     }
   });
 
-  app.post('/api/teams/:teamId/invites', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.post('/api/teams/:teamId/invites', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     try {
       const body = (req.body ?? {}) as { email?: string; role?: TeamRole };
       const result = await createTeamInvite(
@@ -660,6 +845,7 @@ export function createApp(): express.Express {
     '/api/teams/:teamId/invites/:inviteId/accept',
     aiRateLimiter,
     requireVerifiedAuth,
+    requireBetaAccess,
     async (req, res) => {
       try {
         const body = (req.body ?? {}) as { displayName?: string };
@@ -680,6 +866,7 @@ export function createApp(): express.Express {
     '/api/teams/:teamId/members/:memberUid',
     aiRateLimiter,
     requireVerifiedAuth,
+    requireBetaAccess,
     async (req, res) => {
       try {
         const body = (req.body ?? {}) as { role?: TeamRole };
@@ -700,6 +887,7 @@ export function createApp(): express.Express {
     '/api/teams/:teamId/members/:memberUid',
     aiRateLimiter,
     requireVerifiedAuth,
+    requireBetaAccess,
     async (req, res) => {
       try {
         await removeTeamMember(req.params.teamId, req.params.memberUid, req.authUser!);
@@ -710,7 +898,7 @@ export function createApp(): express.Express {
     }
   );
 
-  app.post('/api/teams/:teamId/projects', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+  app.post('/api/teams/:teamId/projects', aiRateLimiter, requireVerifiedAuth, requireBetaAccess, async (req, res) => {
     try {
       const body = (req.body ?? {}) as {
         projectId?: string;
@@ -738,6 +926,7 @@ export function createApp(): express.Express {
     '/api/teams/:teamId/projects/:projectId',
     aiRateLimiter,
     requireVerifiedAuth,
+    requireBetaAccess,
     async (req, res) => {
       try {
         await removeSharedProjectFromTeam(
@@ -818,7 +1007,7 @@ export function createApp(): express.Express {
   });
 
   // =========================================================================
-  // PROTECTED ADMIN & BUSINESS METRICS DASHBOARD
+  // PROTECTED ADMIN & BUSINESS METRICS DASHBOARD + BETA ALLOWLIST MANAGEMENT
   // =========================================================================
   app.get('/api/admin/metrics', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
     const authUser = req.authUser!;
@@ -839,6 +1028,50 @@ export function createApp(): express.Express {
         code: 'UPSTREAM_ERROR',
         error: 'Failed to load live business metrics from Firestore.',
       });
+    }
+  });
+
+  app.get('/api/admin/beta-testers', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    try {
+      const result = await listBetaTesters(req.authUser!);
+      res.json(result);
+    } catch (err) {
+      if (err instanceof BetaAccessServiceError) {
+        res.status(err.status).json({ code: err.code, error: err.message });
+        return;
+      }
+      res.status(500).json({ code: 'UPSTREAM_ERROR', error: 'Failed to list beta testers.' });
+    }
+  });
+
+  app.post('/api/admin/beta-testers', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { email?: string; note?: string; status?: 'active' | 'revoked' };
+      const tester = await upsertBetaTester(req.authUser!, {
+        email: String(body.email || ''),
+        note: typeof body.note === 'string' ? body.note : undefined,
+        status: body.status === 'revoked' ? 'revoked' : 'active',
+      });
+      res.status(201).json({ tester });
+    } catch (err) {
+      if (err instanceof BetaAccessServiceError) {
+        res.status(err.status).json({ code: err.code, error: err.message });
+        return;
+      }
+      res.status(500).json({ code: 'UPSTREAM_ERROR', error: 'Failed to add beta tester.' });
+    }
+  });
+
+  app.delete('/api/admin/beta-testers/:entryId', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    try {
+      await deleteBetaTester(req.authUser!, req.params.entryId);
+      res.json({ ok: true });
+    } catch (err) {
+      if (err instanceof BetaAccessServiceError) {
+        res.status(err.status).json({ code: err.code, error: err.message });
+        return;
+      }
+      res.status(500).json({ code: 'UPSTREAM_ERROR', error: 'Failed to remove beta tester.' });
     }
   });
 
@@ -873,7 +1106,7 @@ async function startServer(): Promise<void> {
       try {
         const indexPath = path.resolve(__dirname, 'index.html');
         const rawHtml = fs.readFileSync(indexPath, 'utf-8');
-        const withConfig = injectPublicFirebaseConfigIntoHtml(rawHtml);
+        const withConfig = injectPageContextIntoHtml(rawHtml, req.originalUrl);
         const transformed = await vite.transformIndexHtml(req.originalUrl, withConfig);
         res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
       } catch (err) {
@@ -895,10 +1128,10 @@ async function startServer(): Promise<void> {
           },
         })
       );
-      app.get('*', (_req, res) => {
+      app.get('*', (req, res) => {
         const indexPath = path.join(distDir, 'index.html');
         const rawHtml = fs.readFileSync(indexPath, 'utf-8');
-        const withConfig = injectPublicFirebaseConfigIntoHtml(rawHtml);
+        const withConfig = injectPageContextIntoHtml(rawHtml, req.originalUrl);
         res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(withConfig);
       });
     }
@@ -907,8 +1140,9 @@ async function startServer(): Promise<void> {
   app.listen(PORT, '0.0.0.0', () => {
     const health = getAIHealthStatus();
     const fb = getServerFirebaseStatus();
+    const betaConfig = getBetaAllowlistConfigInfo();
     console.log(
-      `[PIXORA STUDIO] Server ready on http://0.0.0.0:${PORT} (AI model: ${health.model}, key configured: ${health.configured}, firebase: ${fb.clientConfigReady ? `${fb.projectId}/${fb.databaseId}` : 'unconfigured'}, billing gateway: ${isPaymentGatewayConfigured()})`
+      `[PIXORA STUDIO] Server ready on http://0.0.0.0:${PORT} (AI model: ${health.model}, key configured: ${health.configured}, firebase: ${fb.clientConfigReady ? `${fb.projectId}/${fb.databaseId}` : 'unconfigured'}, betaAllowlistEnvCount: ${betaConfig.count}, betaAllowlistSource: ${betaConfig.configSource}, billing gateway: ${isPaymentGatewayConfigured()})`
     );
   });
 }

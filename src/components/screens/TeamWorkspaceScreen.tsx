@@ -33,6 +33,7 @@ import {
   updateTeamMemberRoleApi,
 } from '../../lib/teamClient';
 import type { TeamRole, TeamWorkspace } from '../../types/workspace';
+import { BetaAccessGate } from '../ui/BetaAccessGate';
 
 const ROLE_META: Record<TeamRole, { label: string; badge: string; description: string }> = {
   owner: {
@@ -58,7 +59,7 @@ const ROLE_META: Record<TeamRole, { label: string; badge: string; description: s
 };
 
 export const TeamWorkspaceScreen: React.FC = () => {
-  const { firebaseUser: user, signInWithGoogle } = useAuth();
+  const { firebaseUser: user, betaAccess, signInWithGoogle } = useAuth();
   const { projects, pushToast } = useWorkspace();
 
   const [teams, setTeams] = useState<TeamSummary[]>([]);
@@ -158,22 +159,22 @@ export const TeamWorkspaceScreen: React.FC = () => {
   );
 
   useEffect(() => {
-    if (user) {
+    if (user && betaAccess.allowed) {
       void loadTeams();
     } else {
       setTeams([]);
       setSelectedTeamId(null);
       setActiveTeam(null);
     }
-  }, [user, loadTeams]);
+  }, [user, betaAccess.allowed, loadTeams]);
 
   useEffect(() => {
-    if (user && selectedTeamId) {
+    if (user && betaAccess.allowed && selectedTeamId) {
       void loadTeamDetail(selectedTeamId);
     } else {
       setActiveTeam(null);
     }
-  }, [user, selectedTeamId, loadTeamDetail]);
+  }, [user, betaAccess.allowed, selectedTeamId, loadTeamDetail]);
 
   const handleCreateTeam = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -456,7 +457,7 @@ export const TeamWorkspaceScreen: React.FC = () => {
         </div>
       )}
 
-      {/* Unauthenticated Gate */}
+      {/* Unauthenticated / Closed-Beta Allowlist Gate */}
       {!user ? (
         <div className="rounded-2xl border border-[#E4E4E8] bg-white p-8 sm:p-12 text-center space-y-4 dark:border-[#272732] dark:bg-[#15151B]">
           <div className="w-12 h-12 rounded-2xl bg-[#F5F3FF] border border-[#DDD6FE] flex items-center justify-center mx-auto dark:bg-violet-500/15 dark:border-violet-500/30">
@@ -477,6 +478,8 @@ export const TeamWorkspaceScreen: React.FC = () => {
             Sign in with Google
           </button>
         </div>
+      ) : betaAccess.checked && !betaAccess.allowed ? (
+        <BetaAccessGate featureName="Team Collaboration Workspaces" />
       ) : (
         <>
           {/* Create Team Workspace Form */}

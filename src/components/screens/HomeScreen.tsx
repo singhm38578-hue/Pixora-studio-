@@ -2,6 +2,7 @@ import {
   ArrowRight,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Eraser,
   FileText,
   FolderOpen,
@@ -9,6 +10,7 @@ import {
   Images,
   Layers,
   LayoutTemplate,
+  Lock,
   Palette,
   Plus,
   Sparkles,
@@ -17,15 +19,20 @@ import {
   Users,
   Wand2,
 } from 'lucide-react';
+import { useState } from 'react';
+import ogShowcaseImg from '../../assets/images/pixora_og_showcase_1797417429148.jpg';
+import mobileStudioImg from '../../assets/images/pixora_mobile_studio_1797417427827.jpg';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import {
   POPULAR_HOME_CATEGORIES,
   STARTER_TEMPLATES,
 } from '../../data/starterTemplates';
 import { useI18n } from '../../lib/i18n/translations';
+import { getPathForSection } from '../../lib/routes';
 import { formatDateTimeInTimezone } from '../../lib/saas/plans';
 import { TemplateDiscoverySection } from '../templates/TemplateDiscoverySection';
 import { ProjectThumbnail, TemplateArtboard } from '../ui/TemplateArtboard';
+import { HELP_FAQ_ITEMS } from './PublicPages';
 import type { LibraryFilterTab, StarterTemplate } from '../../types/workspace';
 
 export function HomeScreen() {
@@ -43,6 +50,7 @@ export function HomeScreen() {
     settings,
   } = useWorkspace();
   const { t, isHindi } = useI18n();
+  const [openFaqId, setOpenFaqId] = useState<string | null>(HELP_FAQ_ITEMS[0]?.id ?? null);
 
   const recentProjects = [...projects]
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
@@ -54,6 +62,12 @@ export function HomeScreen() {
       'tpl-food-chai-samosa',
       'tpl-product-botanical-serum',
     ].includes(tpl.id)
+  );
+
+  const landingFaqs = HELP_FAQ_ITEMS.filter((item) =>
+    ['start-template', 'export-formats', 'hindi-support', 'free-vs-pro', 'controlled-beta'].includes(
+      item.id
+    )
   );
 
   const libraryShortcuts: Array<{
@@ -120,7 +134,7 @@ export function HomeScreen() {
       >
         <div className="lg:col-span-7">
           <p className="text-xs font-medium text-[#6D28D9] dark:text-[#A78BFA]">
-            {t.hero.eyebrow}
+            PIXORA STUDIO — Official Public Launch · Open Public Access
           </p>
           <h1
             id="hero-heading"
@@ -130,6 +144,9 @@ export function HomeScreen() {
           </h1>
           <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#52525B] sm:text-base dark:text-[#B4B4C0]">
             {t.hero.subtitle}
+          </p>
+          <p className="mt-2 max-w-xl text-xs leading-relaxed text-[#71717A] dark:text-[#8A8A98]">
+            Browse all {STARTER_TEMPLATES.length} editable templates, customize designs in the browser editor, remove photo backgrounds locally, and export PNG or JPG files with no login required.
           </p>
 
           <div className="mt-6 flex flex-wrap items-center gap-2.5">
@@ -149,14 +166,17 @@ export function HomeScreen() {
               <Sparkles className="h-4 w-4" />
               {t.hero.aiQuickLink}
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('templates')}
+            <a
+              href={getPathForSection('templates')}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('templates');
+              }}
               className="inline-flex h-11 items-center gap-2 rounded-lg border border-[#E4E4E8] bg-white px-4 text-sm font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] whitespace-nowrap shrink-0 dark:border-[#272732] dark:bg-[#15151B] dark:text-[#F4F4F5] dark:hover:bg-[#1C1C24]"
             >
               <LayoutTemplate className="h-4 w-4" />
               {t.hero.secondaryCta}
-            </button>
+            </a>
             <button
               type="button"
               onClick={() => navigate('projects')}
@@ -216,14 +236,17 @@ export function HomeScreen() {
               Jump directly into ready-to-edit layouts sized for social media, print, and campaigns.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => openTemplatesWithCategory('all')}
+          <a
+            href={getPathForSection('templates')}
+            onClick={(e) => {
+              e.preventDefault();
+              openTemplatesWithCategory('all');
+            }}
             className="inline-flex items-center gap-1 text-xs font-medium text-[#6D28D9] transition-studio hover:text-[#5B21B6] whitespace-nowrap shrink-0 dark:text-[#A78BFA] dark:hover:text-[#C4B5FD]"
           >
             All {STARTER_TEMPLATES.length} templates
             <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+          </a>
         </div>
 
         <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
@@ -612,6 +635,241 @@ export function HomeScreen() {
                   </p>
                 </div>
               </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 8. Product Previews & Core Studio Benefits */}
+      <section aria-labelledby="product-showcase-heading" className="space-y-6 border-t border-[#E4E4E8] pt-10 dark:border-[#272732]">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div className="max-w-2xl">
+            <p className="text-xs font-medium text-[#6D28D9] dark:text-[#A78BFA]">
+              Workspace Preview &amp; Key Benefits
+            </p>
+            <h2
+              id="product-showcase-heading"
+              className="mt-1 font-display text-xl font-semibold tracking-tight text-[#18181B] sm:text-2xl dark:text-[#F4F4F5]"
+            >
+              Built for Creators, Local Shops, Educators &amp; Small Teams
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+              Design promotional posters, social graphics, and thumbnails in your browser with real typography, local photo cutouts, and brand consistency.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <a
+              href={getPathForSection('features')}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('features');
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-3.5 text-xs font-medium text-[#18181B] hover:bg-[#F4F4F6] dark:border-[#272732] dark:bg-[#15151B] dark:text-[#F4F4F5] dark:hover:bg-[#1C1C24]"
+            >
+              Explore All Features
+              <ArrowRight className="h-3.5 w-3.5" />
+            </a>
+            <a
+              href={getPathForSection('plans')}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('plans');
+              }}
+              className="inline-flex h-9 items-center gap-1.5 text-xs font-medium text-[#6D28D9] hover:text-[#5B21B6] dark:text-[#A78BFA]"
+            >
+              View Free &amp; Pro Plans
+            </a>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <figure className="overflow-hidden rounded-xl border border-[#E4E4E8] bg-white dark:border-[#272732] dark:bg-[#15151B]">
+            <div className="aspect-video w-full overflow-hidden bg-[#F4F4F6] dark:bg-[#1C1C24]">
+              <img
+                src={ogShowcaseImg}
+                alt="PIXORA STUDIO browser design editor showing an editable festive boutique poster, brand color swatches, and typography tools"
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <figcaption className="border-t border-[#E4E4E8] p-4 dark:border-[#272732]">
+              <p className="font-display text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+                Layered Browser Canvas Editor
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+                Edit headlines, colors, fonts, shapes, and shop product photos side by side with layer ordering, undo/redo history, and 1x or 2x PNG/JPG export.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure className="overflow-hidden rounded-xl border border-[#E4E4E8] bg-white dark:border-[#272732] dark:bg-[#15151B]">
+            <div className="aspect-video w-full overflow-hidden bg-[#F4F4F6] dark:bg-[#1C1C24]">
+              <img
+                src={mobileStudioImg}
+                alt="PIXORA STUDIO responsive mobile and tablet design workspace showing social media post templates and local shop photo cutouts"
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <figcaption className="border-t border-[#E4E4E8] p-4 dark:border-[#272732]">
+              <p className="font-display text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+                Responsive Workspace &amp; Shop Photo Cutouts
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+                Upload real shop photos directly from your phone or desktop, crop and frame them privately in your browser, and remove backgrounds without paid image APIs.
+              </p>
+            </figcaption>
+          </figure>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="rounded-xl border border-[#E4E4E8] bg-white p-5 dark:border-[#272732] dark:bg-[#15151B]">
+            <p className="font-mono-tabular text-xs font-semibold text-[#6D28D9] dark:text-[#A78BFA]">
+              01 · Ready-to-Edit Starter Library
+            </p>
+            <h3 className="mt-1.5 font-display text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+              {STARTER_TEMPLATES.length} Visual Templates Across 9+ Categories
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+              Start from real multi-layer layouts for business ads, shop promotions, food menus, clothing offers, YouTube thumbnails, Instagram posts, and festival posters.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#E4E4E8] bg-white p-5 dark:border-[#272732] dark:bg-[#15151B]">
+            <p className="font-mono-tabular text-xs font-semibold text-[#6D28D9] dark:text-[#A78BFA]">
+              02 · Privacy-First Local Photo Pipeline
+            </p>
+            <h3 className="mt-1.5 font-display text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+              Shop Photo Upload &amp; Local Background Remover
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+              Keep original product photos sharp inside IndexedDB browser storage and produce transparent PNG cutouts right on your device with before-and-after inspection.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#E4E4E8] bg-white p-5 dark:border-[#272732] dark:bg-[#15151B]">
+            <p className="font-mono-tabular text-xs font-semibold text-[#6D28D9] dark:text-[#A78BFA]">
+              03 · Bilingual English &amp; Hindi AI Workflows
+            </p>
+            <h3 className="mt-1.5 font-display text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+              AI Layout Generator, Content Writer &amp; Design Checker
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+              Approved closed-beta testers can generate editable layout drafts, write English and Devanagari marketing copy, and audit contrast, alignment, and hierarchy.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#E4E4E8] bg-white p-5 dark:border-[#272732] dark:bg-[#15151B]">
+            <p className="font-mono-tabular text-xs font-semibold text-[#6D28D9] dark:text-[#A78BFA]">
+              04 · Brand Kits, Planner &amp; Teams
+            </p>
+            <h3 className="mt-1.5 font-display text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+              Consistent Marketing Operations in One Place
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+              Store reusable brand logos, fonts, and color palettes in Brand Workspace, organize scheduled posts in Social Media Planner, and collaborate inside role-based Team workspaces.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 9. Closed Beta Status & Access Transparency */}
+      <section
+        aria-labelledby="closed-beta-heading"
+        className="rounded-xl border border-[#6D28D9]/25 bg-[#F5F3FF]/60 p-5 sm:p-7 dark:border-[#8B5CF6]/30 dark:bg-[#7C3AED]/10"
+      >
+        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          <div className="max-w-2xl space-y-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#5B21B6] dark:text-[#DDD6FE]">
+              <Lock className="h-3.5 w-3.5" />
+              PIXORA STUDIO — Official Public Launch · Access Overview
+            </div>
+            <h2
+              id="closed-beta-heading"
+              className="font-display text-lg font-semibold text-[#18181B] sm:text-xl dark:text-[#F4F4F5]"
+            >
+              Open Public Studio Today · Invite-Only Cloud &amp; AI Beta
+            </h2>
+            <p className="text-xs leading-relaxed text-[#52525B] sm:text-sm dark:text-[#B4B4C0]">
+              PIXORA STUDIO — Official Public Launch is live for public visitors. Anyone can explore the homepage, customize all {STARTER_TEMPLATES.length} starter templates locally, upload shop photos, remove photo backgrounds locally, and export PNG/JPG graphics without signing in. Protected server features not yet open for general access—AI Design Layout Generator, AI Content Writer, AI Design Checker, Cloud Sync, and Team Collaboration—remain under Closed Beta access for approved tester Google accounts.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => openCreateWithMode('blank')}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#6D28D9] px-4 text-xs font-medium text-white hover:bg-[#5B21B6] dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
+            >
+              Try Editor Without Login
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <a
+              href={getPathForSection('contact')}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('contact');
+              }}
+              className="inline-flex h-10 items-center rounded-lg border border-[#E4E4E8] bg-white px-4 text-xs font-medium text-[#18181B] hover:bg-[#F4F4F6] dark:border-[#363645] dark:bg-[#15151B] dark:text-[#F4F4F5]"
+            >
+              Request Beta Info
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* 10. Landing Page Frequently Asked Questions */}
+      <section aria-labelledby="landing-faq-heading" className="space-y-4">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <h2
+              id="landing-faq-heading"
+              className="font-display text-lg font-semibold tracking-tight text-[#18181B] sm:text-xl dark:text-[#F4F4F5]"
+            >
+              Frequently Asked Questions
+            </h2>
+            <p className="mt-0.5 text-xs text-[#52525B] sm:text-sm dark:text-[#B4B4C0]">
+              Quick answers on templates, PNG/JPG export, bilingual Hindi support, Free Plan limits, and Closed Beta access.
+            </p>
+          </div>
+          <a
+            href={getPathForSection('help')}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('help');
+            }}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#6D28D9] hover:text-[#5B21B6] whitespace-nowrap shrink-0 dark:text-[#A78BFA] dark:hover:text-[#C4B5FD]"
+          >
+            All FAQs
+            <ArrowRight className="h-3.5 w-3.5" />
+          </a>
+        </div>
+
+        <div className="divide-y divide-[#E4E4E8] rounded-xl border border-[#E4E4E8] bg-white dark:divide-[#272732] dark:border-[#272732] dark:bg-[#15151B]">
+          {landingFaqs.map((faq) => {
+            const isOpen = openFaqId === faq.id;
+            return (
+              <div key={faq.id} className="p-4 sm:p-5">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenFaqId(isOpen ? null : faq.id)}
+                  className="flex w-full items-start justify-between gap-4 text-left"
+                >
+                  <h3 className="font-display text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+                    {faq.question}
+                  </h3>
+                  <ChevronDown
+                    className={`mt-0.5 h-4 w-4 shrink-0 text-[#71717A] transition-transform ${
+                      isOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {isOpen && (
+                  <p className="mt-2.5 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+                    {faq.answer}
+                  </p>
+                )}
+              </div>
             );
           })}
         </div>

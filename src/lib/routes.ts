@@ -1,5 +1,9 @@
 import type { NavSection } from '../types/workspace';
 
+export const PRODUCTION_BASE_URL = 'https://pixora-studio-6159.ai.studio';
+export const OG_IMAGE_PATH = '/src/assets/images/pixora_og_showcase_1797417429148.jpg';
+export const OG_IMAGE_URL = `${PRODUCTION_BASE_URL}${OG_IMAGE_PATH}`;
+
 export interface RouteMeta {
   section: NavSection;
   path: string;
@@ -13,9 +17,9 @@ export const APP_ROUTES: Record<NavSection, RouteMeta> = {
   home: {
     section: 'home',
     path: '/',
-    title: 'PIXORA STUDIO – Turn Ideas Into Professional Designs',
+    title: 'PIXORA STUDIO – AI Design & Creative Studio',
     description:
-      'Create social posts, posters, YouTube thumbnails, and brand visuals in a fast online editor with editable templates and AI assistance.',
+      'Create social posts, posters, and thumbnails in PIXORA STUDIO—Official Public Launch workspace with 18 editable templates, photo tools, and invite-only AI.',
     indexable: true,
     breadcrumb: 'PIXORA STUDIO / Home',
   },
@@ -24,7 +28,7 @@ export const APP_ROUTES: Record<NavSection, RouteMeta> = {
     path: '/templates',
     title: 'Editable Design Templates – PIXORA STUDIO',
     description:
-      'Explore editable templates for Instagram posts, stories, YouTube thumbnails, posters, restaurant offers, product ads, and festival designs.',
+      'Explore 18 editable templates for Instagram posts, stories, YouTube thumbnails, posters, restaurant offers, product ads, and festival designs.',
     indexable: true,
     breadcrumb: 'PIXORA STUDIO / Templates',
   },
@@ -33,7 +37,7 @@ export const APP_ROUTES: Record<NavSection, RouteMeta> = {
     path: '/features',
     title: 'Features – Visual Editor & AI Tools | PIXORA STUDIO',
     description:
-      'Discover PIXORA STUDIO features: layered canvas editor, Hindi and English typography, Brand Workspace, Smart Resize, and AI design generation.',
+      'Discover PIXORA STUDIO features: layered canvas editor, Hindi and English typography, Brand Workspace, Background Remover, and AI design tools.',
     indexable: true,
     breadcrumb: 'PIXORA STUDIO / Features',
   },
@@ -194,14 +198,48 @@ export const PUBLIC_INDEXABLE_ROUTES: RouteMeta[] = Object.values(APP_ROUTES).fi
   (route) => route.indexable
 );
 
-export const PRIVATE_DISALLOW_PATHS: string[] = Object.values(APP_ROUTES)
-  .filter((route) => !route.indexable)
-  .map((route) => route.path);
+export const EXTRA_DISALLOW_PATHS: string[] = ['/beta', '/beta-access'];
+
+export const PRIVATE_DISALLOW_PATHS: string[] = Array.from(
+  new Set([
+    ...Object.values(APP_ROUTES)
+      .filter((route) => !route.indexable)
+      .map((route) => route.path),
+    ...EXTRA_DISALLOW_PATHS,
+  ])
+);
+
+export function normalizePathname(pathname: string): string {
+  const clean = pathname.split('?')[0].split('#')[0].replace(/\/+$/, '');
+  return clean || '/';
+}
+
+export function isPublicIndexablePath(pathname: string): boolean {
+  const normalized = normalizePathname(pathname);
+  return PUBLIC_INDEXABLE_ROUTES.some((route) => route.path === normalized);
+}
+
+export function isPrivateNoindexPath(pathname: string): boolean {
+  const normalized = normalizePathname(pathname);
+  if (normalized.startsWith('/api')) return true;
+  if (
+    PRIVATE_DISALLOW_PATHS.some(
+      (priv) => normalized === priv || normalized.startsWith(`${priv}/`)
+    )
+  ) {
+    return true;
+  }
+  return !isPublicIndexablePath(normalized);
+}
+
+export function resolveRouteMetaForPath(pathname: string): RouteMeta | null {
+  const normalized = normalizePathname(pathname);
+  if (normalized === '/plans') return APP_ROUTES.plans;
+  return Object.values(APP_ROUTES).find((route) => route.path === normalized) ?? null;
+}
 
 export function resolveSectionFromPathname(pathname: string): NavSection {
-  const normalized = pathname.replace(/\/+$/, '') || '/';
-  if (normalized === '/plans') return 'plans';
-  const match = Object.values(APP_ROUTES).find((route) => route.path === normalized);
+  const match = resolveRouteMetaForPath(pathname);
   return match ? match.section : 'home';
 }
 

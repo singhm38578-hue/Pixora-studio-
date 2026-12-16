@@ -31,7 +31,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { useI18n } from '../../lib/i18n/translations';
-import { APP_ROUTES } from '../../lib/routes';
+import { APP_ROUTES, getPathForSection } from '../../lib/routes';
 import type { NavSection } from '../../types/workspace';
 import { BrandMark } from '../ui/BrandMark';
 
@@ -144,16 +144,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col border-r border-[#E4E4E8] bg-white lg:flex dark:border-[#272732] dark:bg-[#15151B]"
       >
         <div className="flex h-14 items-center gap-2.5 border-b border-[#E4E4E8] px-5 dark:border-[#272732]">
-          <button
-            type="button"
-            onClick={() => navigate('home')}
+          <a
+            href={getPathForSection('home')}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('home');
+            }}
             className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
           >
             <BrandMark size={24} />
             <span className="font-display text-[15px] font-semibold tracking-tight text-[#18181B] dark:text-[#F4F4F5]">
               PIXORA STUDIO
             </span>
-          </button>
+          </a>
         </div>
 
         <nav className="flex flex-1 flex-col justify-between overflow-y-auto px-3 py-4">
@@ -355,27 +358,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-center gap-3 shrink-0">
             <nav aria-label="Quick site links" className="hidden xl:flex items-center gap-5 pr-2 text-xs font-medium text-[#52525B] dark:text-[#B4B4C0]">
-              <button
-                type="button"
-                onClick={() => navigate('features')}
+              <a
+                href={getPathForSection('templates')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('templates');
+                }}
+                className="hover:text-[#18181B] dark:hover:text-[#F4F4F5] whitespace-nowrap"
+              >
+                {t.nav.templates}
+              </a>
+              <a
+                href={getPathForSection('features')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('features');
+                }}
                 className="hover:text-[#18181B] dark:hover:text-[#F4F4F5] whitespace-nowrap"
               >
                 {t.nav.features}
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('plans')}
+              </a>
+              <a
+                href={getPathForSection('plans')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('plans');
+                }}
                 className="hover:text-[#18181B] dark:hover:text-[#F4F4F5] whitespace-nowrap"
               >
                 {t.nav.plans}
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('help')}
+              </a>
+              <a
+                href={getPathForSection('help')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('help');
+                }}
                 className="hover:text-[#18181B] dark:hover:text-[#F4F4F5] whitespace-nowrap"
               >
                 {t.nav.help}
-              </button>
+              </a>
             </nav>
 
             {isSignedIn && (
@@ -447,16 +469,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Mobile Top Bar (non-sticky to stay well within 15% mobile sticky cap) */}
         <header className="flex h-14 items-center justify-between gap-3 border-b border-[#E4E4E8] bg-white px-4 lg:hidden dark:border-[#272732] dark:bg-[#15151B]">
-          <button
-            type="button"
-            onClick={() => navigate('home')}
+          <a
+            href={getPathForSection('home')}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('home');
+            }}
             className="flex items-center gap-2 whitespace-nowrap shrink-0"
           >
             <BrandMark size={22} />
             <span className="font-display text-sm font-semibold tracking-tight text-[#18181B] dark:text-[#F4F4F5]">
               PIXORA STUDIO
             </span>
-          </button>
+          </a>
 
           <div className="flex items-center gap-1.5">
             <button
@@ -562,24 +587,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </h2>
                 <ul className="space-y-1.5 text-xs text-[#52525B] dark:text-[#B4B4C0]">
                   <li>
-                    <button type="button" onClick={() => navigate('home')} className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]">
+                    <a
+                      href={getPathForSection('home')}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('home');
+                      }}
+                      className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]"
+                    >
                       {t.nav.home}
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button type="button" onClick={() => navigate('templates')} className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]">
+                    <a
+                      href={getPathForSection('templates')}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('templates');
+                      }}
+                      className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]"
+                    >
                       {t.nav.templates}
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button type="button" onClick={() => navigate('features')} className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]">
+                    <a
+                      href={getPathForSection('features')}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('features');
+                      }}
+                      className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]"
+                    >
                       {t.nav.features}
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button type="button" onClick={() => navigate('plans')} className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]">
+                    <a
+                      href={getPathForSection('plans')}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('plans');
+                      }}
+                      className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]"
+                    >
                       {t.nav.plans}
-                    </button>
+                    </a>
                   </li>
                 </ul>
               </div>
@@ -590,19 +643,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </h2>
                 <ul className="space-y-1.5 text-xs text-[#52525B] dark:text-[#B4B4C0]">
                   <li>
-                    <button type="button" onClick={() => navigate('about')} className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]">
+                    <a
+                      href={getPathForSection('about')}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('about');
+                      }}
+                      className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]"
+                    >
                       {t.nav.about}
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button type="button" onClick={() => navigate('contact')} className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]">
+                    <a
+                      href={getPathForSection('contact')}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('contact');
+                      }}
+                      className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]"
+                    >
                       {t.nav.contact}
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button type="button" onClick={() => navigate('help')} className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]">
+                    <a
+                      href={getPathForSection('help')}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('help');
+                      }}
+                      className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]"
+                    >
                       {t.nav.help}
-                    </button>
+                    </a>
                   </li>
                 </ul>
               </div>
@@ -613,14 +687,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </h2>
                 <ul className="space-y-1.5 text-xs text-[#52525B] dark:text-[#B4B4C0]">
                   <li>
-                    <button type="button" onClick={() => navigate('privacy')} className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]">
+                    <a
+                      href={getPathForSection('privacy')}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('privacy');
+                      }}
+                      className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]"
+                    >
                       {t.nav.privacy} (Draft)
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button type="button" onClick={() => navigate('terms')} className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]">
+                    <a
+                      href={getPathForSection('terms')}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('terms');
+                      }}
+                      className="hover:text-[#6D28D9] dark:hover:text-[#C4B5FD]"
+                    >
                       {t.nav.terms} (Draft)
-                    </button>
+                    </a>
                   </li>
                 </ul>
               </div>
@@ -735,15 +823,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="mt-4 flex flex-wrap gap-3 border-t border-[#E4E4E8] pt-3 text-xs text-[#52525B] dark:border-[#272732] dark:text-[#B4B4C0]">
-              <button type="button" onClick={() => handleMobileNavigate('contact')} className="hover:text-[#6D28D9]">
+              <a
+                href={getPathForSection('contact')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleMobileNavigate('contact');
+                }}
+                className="hover:text-[#6D28D9]"
+              >
                 {t.nav.contact}
-              </button>
-              <button type="button" onClick={() => handleMobileNavigate('privacy')} className="hover:text-[#6D28D9]">
+              </a>
+              <a
+                href={getPathForSection('privacy')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleMobileNavigate('privacy');
+                }}
+                className="hover:text-[#6D28D9]"
+              >
                 {t.nav.privacy}
-              </button>
-              <button type="button" onClick={() => handleMobileNavigate('terms')} className="hover:text-[#6D28D9]">
+              </a>
+              <a
+                href={getPathForSection('terms')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleMobileNavigate('terms');
+                }}
+                className="hover:text-[#6D28D9]"
+              >
                 {t.nav.terms}
-              </button>
+              </a>
             </div>
 
             <div className="mt-3 space-y-1 border-t border-[#E4E4E8] pt-3 dark:border-[#272732]">

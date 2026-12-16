@@ -165,3 +165,25 @@ export interface AdminMetricsResponse {
   feedbackItems: FeedbackRecord[];
   unavailableMetrics: string[];
 }
+
+export interface BetaAccessStatus {
+  checked: boolean;
+  allowed: boolean;
+  isAdmin: boolean;
+  mode: 'allowlist';
+  source: 'admin_claim' | 'env_allowlist' | 'firestore_allowlist' | 'none';
+  verifiedEmail?: string;
+  reason?: string;
+}
+
+export interface BetaTesterEntry {
+  id: string;
+  email: string;
+  status: 'active' | 'revoked';
+  note?: string;
+  source: 'env' | 'firestore';
+  addedByUid?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+

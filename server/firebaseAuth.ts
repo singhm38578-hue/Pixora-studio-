@@ -11,6 +11,7 @@ export interface PublicFirebaseRuntimeConfig {
   messagingSenderId: string;
   appId: string;
   databaseId: string;
+  storageEnabled: boolean;
 }
 
 export interface ServerFirebaseStatus {
@@ -19,6 +20,13 @@ export interface ServerFirebaseStatus {
   missingKeys: string[];
   projectId: string | null;
   databaseId: string;
+  storageEnabled: boolean;
+}
+
+export function isCloudStorageEnabled(): boolean {
+  const raw =
+    process.env.FIREBASE_STORAGE_ENABLED ?? process.env.VITE_FIREBASE_STORAGE_ENABLED ?? '';
+  return raw.trim().toLowerCase() === 'true';
 }
 
 const REQUIRED_PUBLIC_ENV_PAIRS: Array<{
@@ -97,6 +105,7 @@ export function getPublicFirebaseWebConfig(): {
 
   const databaseId = cleanEnv('VITE_FIREBASE_DATABASE_ID') || '(default)';
   const projectId = values.projectId || null;
+  const storageEnabled = isCloudStorageEnabled();
 
   if (missingKeys.length > 0) {
     return {
@@ -121,6 +130,7 @@ export function getPublicFirebaseWebConfig(): {
       messagingSenderId: values.messagingSenderId,
       appId: values.appId,
       databaseId,
+      storageEnabled,
     },
   };
 }
@@ -133,6 +143,7 @@ export function getServerFirebaseStatus(): ServerFirebaseStatus {
     missingKeys: pub.missingKeys,
     projectId: pub.projectId,
     databaseId: pub.databaseId,
+    storageEnabled: isCloudStorageEnabled(),
   };
 }
 
@@ -234,7 +245,12 @@ export async function verifyFirebaseBearerToken(
       isAdminClaim,
       rawToken: token,
     };
-  } catch {
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : 'verify_failed';
+    console.warn(`[firebase-auth] Bearer ID token verification rejected (${code})`);
     return null;
   }
 }
@@ -359,6 +375,49 @@ export async function firestoreListCollection(
     documents?: Array<{ name?: string; fields?: Record<string, Record<string, unknown>> }>;
   };
   return (json.documents ?? []).map(parseFirestoreDocument);
+}
+
+export async function firestorePatchDocument(
+  relativePath: string,
+  obj: Record<string, unknown>,
+  rawToken: string
+): Promise<void> {
+  const clean = relativePath.replace(/^\/+/, '');
+  const fieldPaths = Object.keys(obj)
+    .map((key) => `updateMask.fieldPaths=${encodeURIComponent(key)}`)
+    .join('&');
+  const url = `${getFirestoreRestBaseUrl()}/${clean}${fieldPaths ? `?${fieldPaths}` : ''}`;
+  const res = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${rawToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      fields: toFirestoreFields(obj),
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Firestore PATCH ${clean} failed with status ${res.status}`);
+  }
+}
+
+export async function firestoreDeleteDocument(
+  relativePath: string,
+  rawToken: string
+): Promise<void> {
+  const clean = relativePath.replace(/^\/+/, '');
+  const url = `${getFirestoreRestBaseUrl()}/${clean}`;
+  const res = await fetch(url, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${rawToken}`,
+    },
+  });
+  if (res.status === 404) return;
+  if (!res.ok) {
+    throw new Error(`Firestore DELETE ${clean} failed with status ${res.status}`);
+  }
 }
 
 /**

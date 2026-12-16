@@ -1,3 +1,4 @@
+import type { User } from 'firebase/auth';
 import { getAuthHeaders } from './firebase';
 import type {
   AIApiErrorPayload,
@@ -19,7 +20,14 @@ import type {
   UploadDesignCheckRequest,
   UploadDesignCheckResponse,
 } from '../types/ai';
-import type { AdminMetricsResponse, BillingCycle, CurrencyCode, PaidPlanId } from '../types/saas';
+import type {
+  AdminMetricsResponse,
+  BetaAccessStatus,
+  BetaTesterEntry,
+  BillingCycle,
+  CurrencyCode,
+  PaidPlanId,
+} from '../types/saas';
 
 export class AIClientError extends Error {
   code: AIErrorCode;
@@ -273,6 +281,141 @@ export async function fetchAdminMetrics(): Promise<AdminMetricsResponse> {
     throw new Error(data.error || `Failed to load admin metrics (${res.status}).`);
   }
   return data as AdminMetricsResponse;
+}
+
+export async function fetchBetaAccessStatus(options?: {
+  user?: User | null;
+  forceRefresh?: boolean;
+}): Promise<BetaAccessStatus> {
+  try {
+    let authHeaders = await getAuthHeaders({
+      user: options?.user,
+      forceRefresh: options?.forceRefresh,
+    });
+    if (!authHeaders.Authorization) {
+      return {
+        checked: false,
+        allowed: false,
+        isAdmin: false,
+        mode: 'allowlist',
+        source: 'none',
+      };
+    }
+
+    let res = await fetch('/api/beta/access-status', {
+      method: 'GET',
+      headers: authHeaders,
+      cache: 'no-store',
+    });
+
+    // Retry once with a force-refreshed Firebase ID token if a stale token returned 401
+    if (res.status === 401 && !options?.forceRefresh) {
+      const refreshedHeaders = await getAuthHeaders({
+        user: options?.user,
+        forceRefresh: true,
+      });
+      if (refreshedHeaders.Authorization && refreshedHeaders.Authorization !== authHeaders.Authorization) {
+        authHeaders = refreshedHeaders;
+        res = await fetch('/api/beta/access-status', {
+          method: 'GET',
+          headers: authHeaders,
+          cache: 'no-store',
+        });
+      }
+    }
+
+    const data = (await res.json().catch(() => null)) as Partial<BetaAccessStatus> | null;
+    if (!res.ok || !data) {
+      return {
+        checked: true,
+        allowed: false,
+        isAdmin: false,
+        mode: 'allowlist',
+        source: 'none',
+        reason: 'Unable to verify closed-beta access status right now.',
+      };
+    }
+    return {
+      checked: true,
+      allowed: Boolean(data.allowed),
+      isAdmin: Boolean(data.isAdmin),
+      mode: 'allowlist',
+      source: data.source ?? 'none',
+      verifiedEmail: typeof data.verifiedEmail === 'string' ? data.verifiedEmail : undefined,
+      reason: typeof data.reason === 'string' ? data.reason : undefined,
+    };
+  } catch {
+    return {
+      checked: true,
+      allowed: false,
+      isAdmin: false,
+      mode: 'allowlist',
+      source: 'none',
+      reason: 'Could not reach the server to verify closed-beta access.',
+    };
+  }
+}
+
+export async function fetchAdminBetaTesters(): Promise<{
+  testers: BetaTesterEntry[];
+  firestoreAvailable: boolean;
+  notice?: string;
+}> {
+  const authHeaders = await getAuthHeaders();
+  const res = await fetch('/api/admin/beta-testers', {
+    method: 'GET',
+    headers: authHeaders,
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    testers?: BetaTesterEntry[];
+    firestoreAvailable?: boolean;
+    notice?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to load beta testers (${res.status}).`);
+  }
+  return {
+    testers: Array.isArray(data.testers) ? data.testers : [],
+    firestoreAvailable: Boolean(data.firestoreAvailable),
+    notice: typeof data.notice === 'string' ? data.notice : undefined,
+  };
+}
+
+export async function addAdminBetaTester(input: {
+  email: string;
+  note?: string;
+  status?: 'active' | 'revoked';
+}): Promise<BetaTesterEntry> {
+  const authHeaders = await getAuthHeaders();
+  const res = await fetch('/api/admin/beta-testers', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify(input),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    tester?: BetaTesterEntry;
+    error?: string;
+  };
+  if (!res.ok || !data.tester) {
+    throw new Error(data.error || `Failed to add beta tester (${res.status}).`);
+  }
+  return data.tester;
+}
+
+export async function removeAdminBetaTester(entryId: string): Promise<void> {
+  const authHeaders = await getAuthHeaders();
+  const res = await fetch(`/api/admin/beta-testers/${encodeURIComponent(entryId)}`, {
+    method: 'DELETE',
+    headers: authHeaders,
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to remove beta tester (${res.status}).`);
+  }
 }
 
 export async function reportClientError(params: {

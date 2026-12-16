@@ -7,6 +7,7 @@ import {
   inMemoryPersistence,
   setPersistence,
   type Auth,
+  type User,
 } from 'firebase/auth';
 import {
   doc,
@@ -24,6 +25,7 @@ export interface PublicFirebaseEnvConfig {
   messagingSenderId: string;
   appId: string;
   databaseId: string;
+  storageEnabled?: boolean;
 }
 
 export interface FirebaseConfigStatus {
@@ -31,6 +33,7 @@ export interface FirebaseConfigStatus {
   missingKeys: string[];
   projectId: string;
   databaseId: string;
+  storageEnabled: boolean;
   source: 'vite-env' | 'runtime-env' | 'unconfigured';
 }
 
@@ -42,7 +45,7 @@ declare global {
 
 const REQUIRED_ENV_PAIRS: Array<{
   envKey: string;
-  field: keyof Omit<PublicFirebaseEnvConfig, 'databaseId'>;
+  field: keyof Omit<PublicFirebaseEnvConfig, 'databaseId' | 'storageEnabled'>;
 }> = [
   { envKey: 'VITE_FIREBASE_API_KEY', field: 'apiKey' },
   { envKey: 'VITE_FIREBASE_AUTH_DOMAIN', field: 'authDomain' },
@@ -127,6 +130,10 @@ function resolveFirebaseConfig(): {
     '(default)';
   const databaseId = rawDbId === '' ? '(default)' : rawDbId;
 
+  const viteStorageFlag = sanitizeEnvValue(viteEnv.VITE_FIREBASE_STORAGE_ENABLED).toLowerCase();
+  const storageEnabled =
+    viteStorageFlag === 'true' || runtimeCfg?.storageEnabled === true;
+
   const missingKeys = REQUIRED_ENV_PAIRS.filter(({ field }) => !resolved[field]).map(
     ({ envKey }) => envKey
   );
@@ -139,6 +146,7 @@ function resolveFirebaseConfig(): {
         missingKeys,
         projectId: resolved.projectId || '',
         databaseId,
+        storageEnabled,
         source: 'unconfigured',
       },
     };
@@ -152,6 +160,7 @@ function resolveFirebaseConfig(): {
     messagingSenderId: resolved.messagingSenderId,
     appId: resolved.appId,
     databaseId,
+    storageEnabled,
   };
 
   return {
@@ -161,6 +170,7 @@ function resolveFirebaseConfig(): {
       missingKeys: [],
       projectId: config.projectId,
       databaseId: config.databaseId,
+      storageEnabled,
       source: usedVite ? 'vite-env' : usedRuntime ? 'runtime-env' : 'unconfigured',
     },
   };
@@ -299,6 +309,7 @@ export function handleFirestoreError(
  */
 export async function getAuthHeaders(options?: {
   forceRefresh?: boolean;
+  user?: User | null;
 }): Promise<Record<string, string>> {
   if (!auth) return {};
   try {
@@ -306,7 +317,7 @@ export async function getAuthHeaders(options?: {
     if (typeof auth.authStateReady === 'function') {
       await auth.authStateReady();
     }
-    const user = auth.currentUser;
+    const user = options?.user ?? auth.currentUser;
     if (!user) return {};
     const token = await user.getIdToken(Boolean(options?.forceRefresh));
     if (!token) return {};

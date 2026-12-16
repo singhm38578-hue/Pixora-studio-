@@ -3,6 +3,8 @@ import type { PlanId } from './saas';
 
 export type AIErrorCode =
   | 'AUTH_REQUIRED'
+  | 'BETA_ACCESS_REQUIRED'
+  | 'PAID_MEDIA_DISABLED'
   | 'FIREBASE_NOT_CONFIGURED'
   | 'FREE_QUOTA_EXCEEDED'
   | 'PRO_PLAN_REQUIRED'

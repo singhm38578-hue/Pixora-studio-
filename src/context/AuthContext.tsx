@@ -8,7 +8,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { requestAccountDeletion } from '../lib/aiClient';
+import { fetchBetaAccessStatus, requestAccountDeletion } from '../lib/aiClient';
 import {
   auth,
   db,
@@ -36,6 +36,7 @@ import {
   isValidReferralCodeFormat,
 } from '../lib/saas/plans';
 import type {
+  BetaAccessStatus,
   BillingRecord,
   CurrencyCode,
   FeedbackCategory,
@@ -173,6 +174,8 @@ interface AuthContextValue {
   userProfile: UserProfile | null;
   isSignedIn: boolean;
   isAdmin: boolean;
+  betaAccess: BetaAccessStatus;
+  refreshBetaAccess: () => Promise<BetaAccessStatus>;
   signingIn: boolean;
   authError: string | null;
   authErrorCode: string | null;
@@ -218,12 +221,21 @@ interface AuthContextValue {
   openOnboardingModal: () => void;
 }
 
+const DEFAULT_BETA_ACCESS: BetaAccessStatus = {
+  checked: false,
+  allowed: false,
+  isAdmin: false,
+  mode: 'allowlist',
+  source: 'none',
+};
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [hasAdminClaim, setHasAdminClaim] = useState(false);
+  const [betaAccess, setBetaAccess] = useState<BetaAccessStatus>(DEFAULT_BETA_ACCESS);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -261,7 +273,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     pendingReferralRef.current = pendingReferralCode;
   }, [pendingReferralCode]);
 
-  const loadAccountCollections = useCallback(async (uid: string) => {
+  const loadAccountCollections = useCallback(async (uid: string, allowServerQuota = true) => {
     if (!db) return;
     const [logs, refs, billing, fb] = await Promise.all([
       fetchUserUsageLogs(uid, 20),
@@ -274,6 +286,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setBillingHistory(billing);
     setUserFeedback(fb);
 
+    if (!allowServerQuota) return;
     try {
       const headers = await getAuthHeaders();
       const res = await fetch('/api/account/quota', { headers });
@@ -367,6 +380,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (!user) {
           setHasAdminClaim(false);
+          setBetaAccess(DEFAULT_BETA_ACCESS);
           setUserProfile(null);
           setRecentUsageLogs([]);
           setReferrals([]);
@@ -378,9 +392,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        // Clear prior sign-in errors immediately once Firebase confirms an authenticated user
+        // Clear prior sign-in errors and reset beta status while verifying the active session
         setAuthError(null);
         setAuthErrorCode(null);
+        setBetaAccess(DEFAULT_BETA_ACCESS);
 
         try {
           const tokenResult = await user.getIdTokenResult();
@@ -398,6 +413,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
+        const accessStatus = await fetchBetaAccessStatus({ user });
+        if (!isMounted || authSessionSeqRef.current !== sessionSeq) return;
+        setBetaAccess(accessStatus);
+
         try {
           const pendingRef = pendingReferralRef.current;
           const { profile, isNewUser } = await ensureUserProfile(user, pendingRef);
@@ -414,7 +433,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setPendingReferralCode(null);
           }
 
-          if (isNewUser || !profile.onboardingCompleted) {
+          if (accessStatus.allowed && (isNewUser || !profile.onboardingCompleted)) {
             setShowOnboardingModal(true);
           }
 
@@ -437,7 +456,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           );
 
-          await loadAccountCollections(user.uid);
+          await loadAccountCollections(user.uid, accessStatus.allowed);
         } catch (err) {
           if (!isMounted || authSessionSeqRef.current !== sessionSeq) return;
           const rawMsg = err instanceof Error ? err.message : '';
@@ -613,6 +632,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await signOut(auth);
     }
     setHasAdminClaim(false);
+    setBetaAccess(DEFAULT_BETA_ACCESS);
     setFirebaseUser(null);
     setUserProfile(null);
     setRecentUsageLogs([]);
@@ -622,10 +642,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setShowOnboardingModal(false);
   }, []);
 
+  const refreshBetaAccess = useCallback(async (): Promise<BetaAccessStatus> => {
+    const activeUser = auth?.currentUser ?? firebaseUser;
+    if (!activeUser) {
+      setHasAdminClaim(false);
+      setBetaAccess(DEFAULT_BETA_ACCESS);
+      return DEFAULT_BETA_ACCESS;
+    }
+    try {
+      const tokenResult = await activeUser.getIdTokenResult(true);
+      setHasAdminClaim(
+        Boolean(
+          activeUser.emailVerified &&
+            (tokenResult.claims.admin === true || tokenResult.claims.role === 'admin')
+        )
+      );
+    } catch {
+      // Proceed to server check even if claims refresh fails
+    }
+    const status = await fetchBetaAccessStatus({ user: activeUser, forceRefresh: true });
+    setBetaAccess(status);
+    if (status.allowed) {
+      void loadAccountCollections(activeUser.uid, true);
+    }
+    return status;
+  }, [firebaseUser, loadAccountCollections]);
+
   const refreshAccountData = useCallback(async () => {
     if (!firebaseUser) return;
-    await loadAccountCollections(firebaseUser.uid);
-  }, [firebaseUser, loadAccountCollections]);
+    await loadAccountCollections(firebaseUser.uid, betaAccess.allowed);
+  }, [firebaseUser, betaAccess.allowed, loadAccountCollections]);
 
   const updateProfilePreferences = useCallback(
     async (patch: {
@@ -718,6 +764,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
       setHasAdminClaim(false);
+      setBetaAccess(DEFAULT_BETA_ACCESS);
       setFirebaseUser(null);
       setUserProfile(null);
       setRecentUsageLogs([]);
@@ -745,6 +792,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       userProfile,
       isSignedIn: Boolean(firebaseUser),
       isAdmin,
+      betaAccess,
+      refreshBetaAccess,
       signingIn,
       authError,
       authErrorCode,
@@ -779,6 +828,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       firebaseUser,
       userProfile,
       isAdmin,
+      betaAccess,
+      refreshBetaAccess,
       signingIn,
       authError,
       authErrorCode,

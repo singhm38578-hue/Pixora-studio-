@@ -39,6 +39,7 @@ import {
   CustomerPhotoUploadModal,
   type CustomerPhotoSelection,
 } from '../ui/CustomerPhotoUploadModal';
+import { BetaAccessGate } from '../ui/BetaAccessGate';
 
 const LAYOUT_EXAMPLE_PROMPTS: Array<{
   label: string;
@@ -143,6 +144,7 @@ export function AIDesignGenerator() {
     firebaseConfigured,
     missingFirebaseKeys,
     isSignedIn,
+    betaAccess,
     quotaSummary,
     signInWithGoogle,
     signingIn,
@@ -397,6 +399,10 @@ export function AIDesignGenerator() {
       setIsGeneratingLayout(false);
     }
   };
+
+  if (isSignedIn && betaAccess.checked && !betaAccess.allowed) {
+    return <BetaAccessGate featureName="AI Design & Layout Studio" />;
+  }
 
   return (
     <div className="space-y-6">

@@ -349,7 +349,7 @@ export function SettingsScreen() {
             </div>
             <div className="flex items-center justify-between py-2.5">
               <dt className="text-[#52525B] dark:text-[#B4B4C0]">
-                Creative Library ({libraryAssets.length})
+                Creative Library Assets (IndexedDB, {libraryAssets.length})
               </dt>
               <dd className="font-mono-tabular text-[#18181B] dark:text-[#F4F4F5]">
                 {formatBytes(storageBreakdown.libraryBytes)}

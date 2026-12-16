@@ -21,6 +21,11 @@ export interface CloudAssetSyncResult {
   cloudUrl?: string;
   error?: string;
   requiresRulesDeploy?: boolean;
+  storageDisabled?: boolean;
+}
+
+export function isCloudStorageEnabled(): boolean {
+  return Boolean(firebaseConfigStatus.storageEnabled);
 }
 
 function extensionFromMime(mimeType?: string): string {
@@ -65,6 +70,14 @@ export async function uploadLibraryAssetToCloud(
   uid: string,
   asset: LibraryAsset
 ): Promise<CloudAssetSyncResult> {
+  if (!isCloudStorageEnabled()) {
+    return {
+      ok: false,
+      storageDisabled: true,
+      error:
+        'Cloud Library Storage uploads are paused for this zero-budget beta (Firebase Storage & Blaze billing are disabled). Assets remain saved locally in your browser IndexedDB.',
+    };
+  }
   if (!uid) {
     return { ok: false, error: 'Sign in with Google to sync assets to Cloud Library.' };
   }
@@ -136,7 +149,7 @@ export async function deleteLibraryAssetFromCloud(
   uid: string,
   asset: Pick<LibraryAsset, 'id' | 'storagePath'>
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!uid || !db) return { ok: false };
+  if (!isCloudStorageEnabled() || !uid || !db) return { ok: true };
   try {
     if (asset.storagePath && storage) {
       try {
@@ -154,7 +167,7 @@ export async function deleteLibraryAssetFromCloud(
 }
 
 export async function fetchUserCloudLibraryAssets(uid: string): Promise<LibraryAsset[]> {
-  if (!uid || !db) return [];
+  if (!isCloudStorageEnabled() || !uid || !db) return [];
   try {
     const snap = await getDocs(collection(db, 'users', uid, 'libraryAssets'));
     const assets: LibraryAsset[] = [];

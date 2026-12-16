@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { APP_ROUTES } from '../../lib/routes';
+import { APP_ROUTES, OG_IMAGE_URL, PRODUCTION_BASE_URL } from '../../lib/routes';
 import { HELP_FAQ_ITEMS } from '../screens/PublicPages';
 import type { NavSection } from '../../types/workspace';
 
@@ -18,14 +18,18 @@ function upsertMetaTag(
   el.setAttribute('content', content);
 }
 
-function upsertCanonicalLink(href: string): void {
-  let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-  if (!link) {
-    link = document.createElement('link');
-    link.setAttribute('rel', 'canonical');
+function upsertCanonicalLink(href: string | null): void {
+  const existing = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (!href) {
+    existing?.remove();
+    return;
+  }
+  const link = existing ?? document.createElement('link');
+  link.setAttribute('rel', 'canonical');
+  link.setAttribute('href', href);
+  if (!existing) {
     document.head.appendChild(link);
   }
-  link.setAttribute('href', href);
 }
 
 function upsertDynamicJsonLd(payload: Record<string, unknown> | null): void {
@@ -56,7 +60,7 @@ export function SeoHead({
     const isPrivate = isEditorOpen || !route.indexable;
     const title = isEditorOpen ? 'Design Editor – PIXORA STUDIO' : route.title;
     const description = route.description;
-    const canonicalUrl = `${window.location.origin}${route.path}`;
+    const canonicalUrl = `${PRODUCTION_BASE_URL}${route.path}`;
 
     document.title = title;
     upsertMetaTag('meta[name="description"]', 'name', 'description', description);
@@ -66,19 +70,30 @@ export function SeoHead({
       'robots',
       isPrivate ? 'noindex, nofollow' : 'index, follow'
     );
+    upsertMetaTag('meta[property="og:type"]', 'property', 'og:type', 'website');
     upsertMetaTag('meta[property="og:title"]', 'property', 'og:title', title);
     upsertMetaTag('meta[property="og:description"]', 'property', 'og:description', description);
     upsertMetaTag('meta[property="og:url"]', 'property', 'og:url', canonicalUrl);
     upsertMetaTag('meta[property="og:site_name"]', 'property', 'og:site_name', 'PIXORA STUDIO');
+    upsertMetaTag('meta[property="og:image"]', 'property', 'og:image', OG_IMAGE_URL);
+    upsertMetaTag(
+      'meta[property="og:image:alt"]',
+      'property',
+      'og:image:alt',
+      'PIXORA STUDIO browser design editor showing an editable boutique poster, brand color swatches, and alignment guides'
+    );
+    upsertMetaTag('meta[name="twitter:card"]', 'name', 'twitter:card', 'summary_large_image');
     upsertMetaTag('meta[name="twitter:title"]', 'name', 'twitter:title', title);
     upsertMetaTag('meta[name="twitter:description"]', 'name', 'twitter:description', description);
-    upsertCanonicalLink(canonicalUrl);
+    upsertMetaTag('meta[name="twitter:image"]', 'name', 'twitter:image', OG_IMAGE_URL);
+    upsertCanonicalLink(isPrivate ? null : canonicalUrl);
 
-    if (!isPrivate && section === 'help') {
+    if (!isPrivate && (section === 'help' || section === 'home')) {
+      const items = section === 'home' ? HELP_FAQ_ITEMS.slice(0, 5) : HELP_FAQ_ITEMS;
       upsertDynamicJsonLd({
         '@context': 'https://schema.org',
         '@type': 'FAQPage',
-        mainEntity: HELP_FAQ_ITEMS.map((item) => ({
+        mainEntity: items.map((item) => ({
           '@type': 'Question',
           name: item.question,
           acceptedAnswer: {

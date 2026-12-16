@@ -1,11 +1,19 @@
-import type { CanvasBackgroundConfig, ProjectDocument } from '../types/workspace';
+import type { CanvasBackgroundConfig, LibraryAsset, ProjectDocument } from '../types/workspace';
 
 const DB_NAME = 'pixora_studio_db_v1';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const DOCS_STORE = 'project_documents';
 const DRAFTS_STORE = 'project_drafts';
+const ASSETS_STORE = 'library_assets';
 const FALLBACK_DOC_PREFIX = 'pixora_studio_v1_doc_';
 const FALLBACK_DRAFT_PREFIX = 'pixora_studio_v1_draft_';
+
+interface StoredLibraryAssetsRecord {
+  scopeKey: string;
+  assets: LibraryAsset[];
+  sizeBytes: number;
+  updatedAt: string;
+}
 
 export interface ProjectRecoveryDraft {
   projectId: string;
@@ -54,6 +62,9 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(DRAFTS_STORE)) {
         db.createObjectStore(DRAFTS_STORE, { keyPath: 'projectId' });
+      }
+      if (!db.objectStoreNames.contains(ASSETS_STORE)) {
+        db.createObjectStore(ASSETS_STORE, { keyPath: 'scopeKey' });
       }
     };
 
@@ -329,6 +340,129 @@ export async function getTotalEditorDbBytes(): Promise<number> {
   }
 
   return total;
+}
+
+export async function saveLibraryAssetsToDb(
+  scopeKey: string,
+  assets: LibraryAsset[]
+): Promise<{ ok: boolean; error?: string }> {
+  const sizeBytes = estimatePayloadBytes(assets);
+  const record: StoredLibraryAssetsRecord = {
+    scopeKey,
+    assets,
+    sizeBytes,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(ASSETS_STORE, 'readwrite');
+      tx.objectStore(ASSETS_STORE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to write library assets.'));
+      tx.onabort = () => reject(tx.error ?? new Error('Library asset write aborted.'));
+    });
+    db.close();
+    // Free up limited 5 MB localStorage once assets are safely stored in IndexedDB
+    try {
+      window.localStorage.removeItem(scopeKey);
+    } catch {
+      // Ignore cleanup errors
+    }
+    return { ok: true };
+  } catch {
+    try {
+      window.localStorage.setItem(scopeKey, JSON.stringify(assets));
+      return { ok: true };
+    } catch {
+      return {
+        ok: false,
+        error:
+          'Unable to save uploaded photos locally. Your browser storage may be full or restricted.',
+      };
+    }
+  }
+}
+
+export async function getLibraryAssetsFromDb(scopeKey: string): Promise<LibraryAsset[]> {
+  try {
+    const db = await openDatabase();
+    const record = await new Promise<StoredLibraryAssetsRecord | null>((resolve, reject) => {
+      const tx = db.transaction(ASSETS_STORE, 'readonly');
+      const req = tx.objectStore(ASSETS_STORE).get(scopeKey);
+      req.onsuccess = () =>
+        resolve((req.result as StoredLibraryAssetsRecord | undefined) ?? null);
+      req.onerror = () => reject(req.error ?? new Error('Failed to read library assets.'));
+    });
+    db.close();
+    if (record && Array.isArray(record.assets)) {
+      return record.assets;
+    }
+  } catch {
+    // Fall through to legacy localStorage migration check
+  }
+
+  try {
+    const raw = window.localStorage.getItem(scopeKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const legacyAssets = parsed as LibraryAsset[];
+    if (legacyAssets.length > 0) {
+      void saveLibraryAssetsToDb(scopeKey, legacyAssets);
+    }
+    return legacyAssets;
+  } catch {
+    return [];
+  }
+}
+
+export async function clearLibraryAssetsFromDb(scopeKey: string): Promise<void> {
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(ASSETS_STORE, 'readwrite');
+      tx.objectStore(ASSETS_STORE).delete(scopeKey);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to clear library assets.'));
+    });
+    db.close();
+  } catch {
+    // Ignore IndexedDB unavailability
+  }
+
+  try {
+    window.localStorage.removeItem(scopeKey);
+  } catch {
+    // Ignore localStorage cleanup failure
+  }
+}
+
+export async function getLibraryAssetsDbBytes(scopeKey: string): Promise<number> {
+  try {
+    const db = await openDatabase();
+    const record = await new Promise<StoredLibraryAssetsRecord | null>((resolve, reject) => {
+      const tx = db.transaction(ASSETS_STORE, 'readonly');
+      const req = tx.objectStore(ASSETS_STORE).get(scopeKey);
+      req.onsuccess = () =>
+        resolve((req.result as StoredLibraryAssetsRecord | undefined) ?? null);
+      req.onerror = () => reject(req.error ?? new Error('Failed to measure library assets.'));
+    });
+    db.close();
+    if (record && typeof record.sizeBytes === 'number') {
+      return record.sizeBytes;
+    }
+  } catch {
+    // Fall back to localStorage size
+  }
+
+  try {
+    const raw = window.localStorage.getItem(scopeKey);
+    return raw ? new Blob([raw]).size : 0;
+  } catch {
+    return 0;
+  }
 }
 
 export const localIndexedDbStorageAdapter: ProjectStorageAdapter = {

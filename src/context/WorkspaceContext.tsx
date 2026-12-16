@@ -2,9 +2,13 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { useAuth } from './AuthContext';
 import {
   clearAllProjectDocuments,
+  clearLibraryAssetsFromDb,
   deleteProjectDocument,
   duplicateProjectDocument,
+  getLibraryAssetsDbBytes,
+  getLibraryAssetsFromDb,
   getTotalEditorDbBytes,
+  saveLibraryAssetsToDb,
   saveProjectDocument,
 } from '../lib/editorDb';
 import {
@@ -362,7 +366,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setAiPromptHistory(safeReadStorage<AIPromptHistoryItem[]>(aiPromptsKey, []));
     setFavoriteTemplateIds(safeReadStorage<string[]>(favTemplatesKey, []));
     setTemplateUsageCounts(safeReadStorage<Record<string, number>>(templateUsageKey, {}));
+    let cancelled = false;
     setLibraryAssets(safeReadStorage<LibraryAsset[]>(libraryKey, []));
+    void getLibraryAssetsFromDb(libraryKey).then((assetsFromDb) => {
+      if (!cancelled) {
+        setLibraryAssets(assetsFromDb);
+        refreshStorage();
+      }
+    });
     setLibraryFolders(safeReadStorage<LibraryFolder[]>(libraryFoldersKey, []));
     const loadedProfiles = loadInitialBrandProfiles(brandProfilesKey, brandKitKey);
     setBrandProfiles(loadedProfiles);
@@ -386,6 +397,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
     setSelectedProject(null);
     setActiveEditorProjectId(null);
+    return () => {
+      cancelled = true;
+    };
   }, [
     projectsKey,
     aiPromptsKey,
@@ -526,14 +540,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const refreshStorage = useCallback(() => {
-    void getTotalEditorDbBytes()
-      .then((dbBytes) => {
-        setStorageBreakdown(calculateStorageBreakdown(dbBytes, activeUid));
+    void Promise.all([getTotalEditorDbBytes(), getLibraryAssetsDbBytes(libraryKey)])
+      .then(([dbBytes, libBytes]) => {
+        setStorageBreakdown(calculateStorageBreakdown(dbBytes, activeUid, libBytes));
       })
       .catch(() => {
-        setStorageBreakdown(calculateStorageBreakdown(0, activeUid));
+        setStorageBreakdown(calculateStorageBreakdown(0, activeUid, 0));
       });
-  }, [activeUid]);
+  }, [activeUid, libraryKey]);
 
   useEffect(() => {
     refreshStorage();
@@ -1040,22 +1054,28 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         syncStatus: input.syncStatus ?? 'local',
         createdAt: new Date().toISOString(),
       };
-      const next = [asset, ...libraryAssets];
-      const result = safeWriteStorage(libraryKey, next);
-      if (!result.ok) {
-        pushToast({
-          title: 'Library storage full',
-          description: result.error,
-          tone: 'warning',
+      setLibraryAssets((prev) => {
+        const next = [asset, ...prev];
+        void saveLibraryAssetsToDb(libraryKey, next).then((res) => {
+          if (!res.ok) {
+            pushToast({
+              title: 'Library storage full',
+              description: res.error,
+              tone: 'warning',
+            });
+          }
+          refreshStorage();
         });
-        return null;
-      }
-      setLibraryAssets(next);
-      refreshStorage();
-      pushToast({ title: 'Added to Creative Library', description: asset.name, tone: 'success' });
+        return next;
+      });
+      pushToast({
+        title: 'Saved locally in IndexedDB',
+        description: `${asset.name} is stored in this browser.`,
+        tone: 'success',
+      });
       return asset;
     },
-    [libraryAssets, libraryKey, pushToast, refreshStorage]
+    [libraryKey, pushToast, refreshStorage]
   );
 
   const addColorBackdropAsset = useCallback(
@@ -1072,59 +1092,70 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         syncStatus: 'local',
         createdAt: new Date().toISOString(),
       };
-      const next = [asset, ...libraryAssets];
-      const result = safeWriteStorage(libraryKey, next);
-      if (!result.ok) {
-        pushToast({ title: 'Could not save backdrop', description: result.error, tone: 'warning' });
-        return null;
-      }
-      setLibraryAssets(next);
-      refreshStorage();
-      pushToast({ title: 'Backdrop saved', description: asset.name, tone: 'success' });
+      setLibraryAssets((prev) => {
+        const next = [asset, ...prev];
+        void saveLibraryAssetsToDb(libraryKey, next).then((res) => {
+          if (!res.ok) {
+            pushToast({
+              title: 'Could not save backdrop',
+              description: res.error,
+              tone: 'warning',
+            });
+          }
+          refreshStorage();
+        });
+        return next;
+      });
+      pushToast({ title: 'Backdrop saved locally', description: asset.name, tone: 'success' });
       return asset;
     },
-    [libraryAssets, libraryKey, pushToast, refreshStorage]
+    [libraryKey, pushToast, refreshStorage]
   );
 
   const renameLibraryAsset = useCallback(
     (id: string, nextName: string) => {
       const trimmed = nextName.trim();
       if (!trimmed) return;
-      const next = libraryAssets.map((asset) =>
-        asset.id === id ? { ...asset, name: trimmed } : asset
-      );
-      safeWriteStorage(libraryKey, next);
-      setLibraryAssets(next);
-      refreshStorage();
+      setLibraryAssets((prev) => {
+        const next = prev.map((asset) =>
+          asset.id === id ? { ...asset, name: trimmed } : asset
+        );
+        void saveLibraryAssetsToDb(libraryKey, next).then(() => refreshStorage());
+        return next;
+      });
       pushToast({ title: 'Asset renamed', description: trimmed, tone: 'neutral' });
     },
-    [libraryAssets, libraryKey, pushToast, refreshStorage]
+    [libraryKey, pushToast, refreshStorage]
   );
 
   const toggleAssetFavorite = useCallback(
     (id: string) => {
-      const next = libraryAssets.map((asset) =>
-        asset.id === id ? { ...asset, favorite: !asset.favorite } : asset
-      );
-      safeWriteStorage(libraryKey, next);
-      setLibraryAssets(next);
-      refreshStorage();
+      setLibraryAssets((prev) => {
+        const next = prev.map((asset) =>
+          asset.id === id ? { ...asset, favorite: !asset.favorite } : asset
+        );
+        void saveLibraryAssetsToDb(libraryKey, next).then(() => refreshStorage());
+        return next;
+      });
     },
-    [libraryAssets, libraryKey, refreshStorage]
+    [libraryKey, refreshStorage]
   );
 
   const deleteLibraryAsset = useCallback(
     (id: string) => {
-      const target = libraryAssets.find((a) => a.id === id);
-      const next = libraryAssets.filter((asset) => asset.id !== id);
-      safeWriteStorage(libraryKey, next);
-      setLibraryAssets(next);
-      refreshStorage();
-      if (target) {
-        pushToast({ title: 'Asset removed', description: target.name, tone: 'neutral' });
+      let deletedName: string | null = null;
+      setLibraryAssets((prev) => {
+        const target = prev.find((a) => a.id === id);
+        if (target) deletedName = target.name;
+        const next = prev.filter((asset) => asset.id !== id);
+        void saveLibraryAssetsToDb(libraryKey, next).then(() => refreshStorage());
+        return next;
+      });
+      if (deletedName) {
+        pushToast({ title: 'Asset removed', description: deletedName, tone: 'neutral' });
       }
     },
-    [libraryAssets, libraryKey, pushToast, refreshStorage]
+    [libraryKey, pushToast, refreshStorage]
   );
 
   const moveAssetToFolder = useCallback(
@@ -1133,10 +1164,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         const next = prev.map((asset) =>
           asset.id === assetId ? { ...asset, folderId } : asset
         );
-        safeWriteStorage(libraryKey, next);
+        void saveLibraryAssetsToDb(libraryKey, next).then(() => refreshStorage());
         return next;
       });
-      refreshStorage();
     },
     [libraryKey, refreshStorage]
   );
@@ -1150,7 +1180,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         const next = prev.map((asset) =>
           asset.id === assetId ? { ...asset, ...meta } : asset
         );
-        safeWriteStorage(libraryKey, next);
+        void saveLibraryAssetsToDb(libraryKey, next);
         return next;
       });
     },
@@ -1206,7 +1236,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setLibraryFolders(nextFolders);
       setLibraryAssets((prev) => {
         const nextAssets = prev.map((a) => (a.folderId === id ? { ...a, folderId: null } : a));
-        safeWriteStorage(libraryKey, nextAssets);
+        void saveLibraryAssetsToDb(libraryKey, nextAssets).then(() => refreshStorage());
         return nextAssets;
       });
       if (activeUid) {
@@ -1214,7 +1244,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }
       pushToast({ title: 'Folder deleted', description: 'Assets inside were moved to Unfiled.', tone: 'neutral' });
     },
-    [libraryFolders, libraryFoldersKey, libraryKey, activeUid, pushToast]
+    [libraryFolders, libraryFoldersKey, libraryKey, activeUid, pushToast, refreshStorage]
   );
 
   const selectBrandProfile = useCallback(
@@ -1476,7 +1506,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setActiveBrandId(freshProfile.id);
     setSocialPosts([]);
     setSettings(DEFAULT_SETTINGS);
-    void clearAllProjectDocuments().finally(() => refreshStorage());
+    void Promise.all([
+      clearAllProjectDocuments(),
+      clearLibraryAssetsFromDb(libraryKey),
+    ]).finally(() => refreshStorage());
     pushToast({
       title: 'Local workspace cleared',
       description: 'All projects, canvas files, assets, brand profiles, planned posts, and preferences were reset.',

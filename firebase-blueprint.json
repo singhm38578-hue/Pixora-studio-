@@ -480,6 +480,21 @@
         "ownerUid": { "type": "string", "maxLength": 128 }
       },
       "required": ["id", "name", "ownerUid"]
+    },
+    "BetaAllowlistEntry": {
+      "title": "BetaAllowlistEntry",
+      "description": "Approved closed-beta tester record keyed by deterministic SHA-256 email hash.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "note": { "type": "string", "maxLength": 120 },
+        "addedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "status", "addedByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -534,6 +549,10 @@
     "/teams/{teamId}": {
       "schema": { "$ref": "#/entities/TeamWorkspace" },
       "description": "Isolated team workspaces with subcollections members, invites, and projects governed by strict server & Firestore RBAC."
+    },
+    "/betaAllowlist/{entryId}": {
+      "schema": { "$ref": "#/entities/BetaAllowlistEntry" },
+      "description": "Closed-beta approved tester allowlist; readable only by matching verified user (single-doc get) or verified custom-claim admin; writable only by verified custom-claim admin."
     }
   }
 }

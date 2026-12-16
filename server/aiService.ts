@@ -136,6 +136,10 @@ export function getConfiguredImageModelId(): string {
   return DEFAULT_IMAGE_MODEL;
 }
 
+export function isPaidAIMediaEnabled(): boolean {
+  return (process.env.ENABLE_PAID_AI_MEDIA || '').trim().toLowerCase() === 'true';
+}
+
 export function getAIHealthStatus(): AIHealthStatus {
   const apiKey = sanitizeApiKey(process.env.GEMINI_API_KEY);
   const configured = Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
@@ -375,6 +379,16 @@ export async function generateAIImage(req: GenerateImageRequest): Promise<{
   prompt: string;
   tokenUsage: AITokenUsage;
 }> {
+  if (!isPaidAIMediaEnabled()) {
+    throw new AIServiceError(503, {
+      code: 'PAID_MEDIA_DISABLED',
+      error:
+        'Paid AI image and video generation are disabled during the zero-budget beta. Upload your own shop or product photo directly into the design instead.',
+      retryable: false,
+      model: getConfiguredImageModelId(),
+    });
+  }
+
   const promptText = (req.prompt || '').trim();
   if (!promptText || promptText.length < 3) {
     throw new AIServiceError(400, {
@@ -897,7 +911,7 @@ export async function generateVisualDesignWithImages(
     };
   }
 
-  if (req.autoGenerateImages === false) {
+  if (!isPaidAIMediaEnabled() || req.autoGenerateImages === false) {
     return {
       spec,
       model,
@@ -908,7 +922,10 @@ export async function generateVisualDesignWithImages(
         count: 0,
         targetElementIds,
         imagePrompts,
-        errorMessage: 'Automatic AI image generation was turned off for this request.',
+        errorCode: !isPaidAIMediaEnabled() ? 'BILLING_REQUIRED' : undefined,
+        errorMessage: !isPaidAIMediaEnabled()
+          ? 'AI image generation is disabled during the zero-budget beta to keep operating costs at ₹0. Upload your own shop or product photo into this frame.'
+          : 'Automatic AI image generation was turned off for this request.',
       },
       tokenUsage: combinedUsage,
     };

@@ -111,10 +111,14 @@ function getKeyByteLength(key: string): number {
 
 export function calculateStorageBreakdown(
   editorDocsBytes = 0,
-  uid?: string | null
+  uid?: string | null,
+  libraryDbBytes?: number
 ): StorageBreakdown {
   const projectsBytes = getKeyByteLength(getUserScopedKey(STORAGE_KEYS.PROJECTS, uid));
-  const libraryBytes = getKeyByteLength(getUserScopedKey(STORAGE_KEYS.LIBRARY_ASSETS, uid));
+  const libraryBytes =
+    typeof libraryDbBytes === 'number'
+      ? libraryDbBytes
+      : getKeyByteLength(getUserScopedKey(STORAGE_KEYS.LIBRARY_ASSETS, uid));
   const brandBytes = getKeyByteLength(getUserScopedKey(STORAGE_KEYS.BRAND_KIT, uid));
   const settingsBytes =
     getKeyByteLength(getUserScopedKey(STORAGE_KEYS.SETTINGS, uid)) +

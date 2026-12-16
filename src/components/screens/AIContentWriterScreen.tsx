@@ -18,6 +18,7 @@ import type {
   AIContentTone,
   AIContentWriterOutputs,
 } from '../../types/ai';
+import { BetaAccessGate } from '../ui/BetaAccessGate';
 
 const LANGUAGE_OPTIONS: Array<{ value: AIContentLanguage; label: string; hint: string }> = [
   { value: 'en', label: 'English', hint: 'Crisp global copy' },
@@ -78,6 +79,7 @@ export function AIContentWriterScreen() {
     authReady,
     firebaseConfigured,
     isSignedIn,
+    betaAccess,
     quotaSummary,
     signInWithGoogle,
     signingIn,
@@ -229,6 +231,10 @@ export function AIContentWriterScreen() {
       hashtags: hashtagsText,
     });
   };
+
+  if (isSignedIn && betaAccess.checked && !betaAccess.allowed) {
+    return <BetaAccessGate featureName="AI Content Writer" />;
+  }
 
   return (
     <div className="space-y-6">

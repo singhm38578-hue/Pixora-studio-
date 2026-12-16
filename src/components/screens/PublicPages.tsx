@@ -20,6 +20,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { STARTER_TEMPLATES } from '../../data/starterTemplates';
 import { PLANNED_FUTURE_MODULES } from '../../lib/platform/capabilities';
+import { getPathForSection } from '../../lib/routes';
 
 export const HELP_FAQ_ITEMS: Array<{
   id: string;
@@ -88,7 +89,7 @@ export const HELP_FAQ_ITEMS: Array<{
     category: 'Beta Testing',
     question: 'What is included in the Controlled Beta, and how do I report an issue?',
     answer:
-      'Beta testers get full access to the editor, 24 editable templates, Shop Photo Upload, local Background Remover, Brand Workspace, Social Planner, Team Collaboration, and 10 free AI actions/month. Use "Beta Feedback / Bug" in the sidebar or "Report Failed AI" on any AI alert to send bug reports or feedback directly to the team.',
+      `Beta testers get full access to the editor, ${STARTER_TEMPLATES.length} editable templates, Shop Photo Upload, local Background Remover, Brand Workspace, Social Planner, Team Collaboration, and 10 free AI actions/month. Use "Beta Feedback / Bug" in the sidebar or "Report Failed AI" on any AI alert to send bug reports or feedback directly to the team.`,
   },
 ];
 
@@ -206,21 +207,27 @@ export function FeaturesPage() {
       </section>
 
       <div className="flex flex-wrap items-center gap-3 border-t border-[#E4E4E8] pt-6 dark:border-[#272732]">
-        <button
-          type="button"
-          onClick={() => navigate('templates')}
+        <a
+          href={getPathForSection('templates')}
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('templates');
+          }}
           className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#6D28D9] px-5 text-xs font-medium text-white hover:bg-[#5B21B6] dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
         >
           Explore Templates
           <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('plans')}
+        </a>
+        <a
+          href={getPathForSection('plans')}
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('plans');
+          }}
           className="inline-flex h-10 items-center rounded-lg border border-[#E4E4E8] bg-white px-4 text-xs font-medium text-[#18181B] hover:bg-[#F4F4F6] dark:border-[#272732] dark:bg-[#15151B] dark:text-[#F4F4F5]"
         >
           Compare Free & Pro Plans
-        </button>
+        </a>
       </div>
     </div>
   );
@@ -302,13 +309,16 @@ export function AboutPage() {
           Create a Design
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
-        <button
-          type="button"
-          onClick={() => navigate('contact')}
+        <a
+          href={getPathForSection('contact')}
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('contact');
+          }}
           className="inline-flex h-10 items-center rounded-lg border border-[#E4E4E8] bg-white px-4 text-xs font-medium text-[#18181B] hover:bg-[#F4F4F6] dark:border-[#272732] dark:bg-[#15151B] dark:text-[#F4F4F5]"
         >
           Contact Us
-        </button>
+        </a>
       </div>
     </div>
   );
@@ -483,14 +493,17 @@ export function ContactPage() {
             <p className="text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
               Many common questions about editing templates, PNG/JPG export, AI monthly limits, and account deletion are answered immediately in our Help Center.
             </p>
-            <button
-              type="button"
-              onClick={() => navigate('help')}
+            <a
+              href={getPathForSection('help')}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('help');
+              }}
               className="inline-flex items-center gap-1 pt-1 text-xs font-medium text-[#6D28D9] hover:text-[#5B21B6] dark:text-[#A78BFA]"
             >
               Browse Help / FAQ
               <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            </a>
           </div>
 
           <div className="rounded-xl border border-[#E4E4E8] bg-white p-5 space-y-2 dark:border-[#272732] dark:bg-[#15151B]">
@@ -500,14 +513,17 @@ export function ContactPage() {
             <p className="text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
               You can export designs or permanently delete your account and stored metadata anytime directly from Account settings.
             </p>
-            <button
-              type="button"
-              onClick={() => navigate('privacy')}
+            <a
+              href={getPathForSection('privacy')}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('privacy');
+              }}
               className="inline-flex items-center gap-1 pt-1 text-xs font-medium text-[#6D28D9] hover:text-[#5B21B6] dark:text-[#A78BFA]"
             >
               Read Privacy Policy (Draft)
               <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            </a>
           </div>
         </aside>
       </div>
@@ -575,13 +591,16 @@ export function PrivacyPolicyPage() {
       </div>
 
       <div className="flex flex-wrap gap-3 border-t border-[#E4E4E8] pt-5 dark:border-[#272732]">
-        <button
-          type="button"
-          onClick={() => navigate('terms')}
+        <a
+          href={getPathForSection('terms')}
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('terms');
+          }}
           className="text-xs font-medium text-[#6D28D9] hover:text-[#5B21B6] dark:text-[#A78BFA]"
         >
           Read Terms of Service (Draft) →
-        </button>
+        </a>
         <button
           type="button"
           onClick={() => navigate('account')}
@@ -651,20 +670,26 @@ export function TermsOfServicePage() {
       </div>
 
       <div className="flex flex-wrap gap-3 border-t border-[#E4E4E8] pt-5 dark:border-[#272732]">
-        <button
-          type="button"
-          onClick={() => navigate('privacy')}
+        <a
+          href={getPathForSection('privacy')}
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('privacy');
+          }}
           className="text-xs font-medium text-[#6D28D9] hover:text-[#5B21B6] dark:text-[#A78BFA]"
         >
           Read Privacy Policy (Draft) →
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('contact')}
+        </a>
+        <a
+          href={getPathForSection('contact')}
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('contact');
+          }}
           className="text-xs font-medium text-[#52525B] hover:text-[#18181B] dark:text-[#B4B4C0]"
         >
           Contact Support →
-        </button>
+        </a>
       </div>
     </article>
   );
@@ -797,14 +822,17 @@ export function HelpFaqPage() {
             Send a message through our Contact page or browse editable templates to get started.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => navigate('contact')}
+        <a
+          href={getPathForSection('contact')}
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('contact');
+          }}
           className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-4 text-xs font-medium text-white hover:bg-[#5B21B6] dark:bg-[#7C3AED]"
         >
           Contact Support
           <ArrowRight className="h-3.5 w-3.5" />
-        </button>
+        </a>
       </div>
     </div>
   );

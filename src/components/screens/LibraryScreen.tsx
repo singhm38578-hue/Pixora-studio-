@@ -23,6 +23,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import {
   deleteLibraryAssetFromCloud,
   fetchUserCloudLibraryAssets,
+  isCloudStorageEnabled,
   uploadLibraryAssetToCloud,
 } from '../../lib/cloudLibrary';
 import { firebaseConfigStatus } from '../../lib/firebase';
@@ -94,10 +95,11 @@ export function LibraryScreen() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [assetToDelete, setAssetToDelete] = useState<LibraryAsset | null>(null);
+  const cloudStorageActive = isCloudStorageEnabled();
 
-  // Fetch remote cloud metadata for assets that might have been uploaded from another device
+  // Fetch remote cloud metadata only when Firebase Cloud Storage is enabled
   useEffect(() => {
-    if (!user?.uid) {
+    if (!user?.uid || !cloudStorageActive) {
       setCloudOnlyAssets([]);
       return;
     }
@@ -109,7 +111,7 @@ export function LibraryScreen() {
     return () => {
       cancelled = true;
     };
-  }, [user?.uid]);
+  }, [user?.uid, cloudStorageActive]);
 
   // Merge local assets with any remote-only cloud assets (deduped by id)
   const mergedAssets = useMemo(() => {
@@ -164,6 +166,12 @@ export function LibraryScreen() {
   }, [projects, searchQuery]);
 
   const syncSingleAssetToCloud = async (asset: LibraryAsset) => {
+    if (!cloudStorageActive) {
+      setCloudBannerNotice(
+        'Cloud Library Storage uploads are paused during this zero-budget beta. Your photo is safely stored locally in browser IndexedDB on this device.'
+      );
+      return;
+    }
     if (!user?.uid) {
       setCloudBannerNotice('Sign in with Google to sync assets to Firebase Cloud Storage.');
       return;
@@ -229,7 +237,7 @@ export function LibraryScreen() {
           if (targetFolderId) {
             moveAssetToFolder(created.id, targetFolderId);
           }
-          if (user?.uid) {
+          if (cloudStorageActive && user?.uid) {
             void syncSingleAssetToCloud({
               ...created,
               folderId: targetFolderId,
@@ -267,7 +275,7 @@ export function LibraryScreen() {
       if (selectedFolderId !== 'all' && selectedFolderId !== 'unfiled') {
         moveAssetToFolder(created.id, selectedFolderId);
       }
-      if (user?.uid) {
+      if (cloudStorageActive && user?.uid) {
         void syncSingleAssetToCloud(created);
       }
       setBackdropName('');
@@ -334,7 +342,7 @@ export function LibraryScreen() {
             Creative Cloud Library
           </h1>
           <p className="mt-1.5 text-sm text-[#52525B] dark:text-[#B4B4C0]">
-            Organize saved designs, uploaded product photos, logos, and reusable brand assets across custom folders with private Firebase sync.
+            Organize saved designs, uploaded product photos, logos, and reusable brand assets across custom folders.
           </p>
         </div>
 
@@ -376,35 +384,58 @@ export function LibraryScreen() {
         </div>
       </header>
 
-      {/* Cloud Storage Ownership & Status Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#E4E4E8] bg-white px-4 py-3 dark:border-[#272732] dark:bg-[#15151B]">
-        <div className="flex items-start sm:items-center gap-2.5 text-xs">
-          {user ? (
-            <>
-              <Cloud className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5 sm:mt-0" />
-              <span className="text-[#3F3F46] dark:text-[#D4D4D8]">
-                Private Cloud Library connected for <strong>{user.email || user.displayName}</strong> on{' '}
-                <code className="font-mono text-[11px]">{firebaseConfigStatus.projectId || 'pixora-studio-5b8dd'}</code>{' '}
-                ({cloudSyncedCount} cloud-synced · {mergedAssets.length} total assets · {projects.length} designs).
-              </span>
-            </>
-          ) : (
-            <>
-              <CloudOff className="h-4 w-4 text-amber-500 shrink-0 mt-0.5 sm:mt-0" />
-              <span className="text-[#3F3F46] dark:text-[#D4D4D8]">
-                Currently saving locally in this browser. Sign in with Google to sync assets and folders to your private Firebase Cloud Library.
-              </span>
-            </>
+      {/* Honest Local (IndexedDB) vs Cloud-Synced (Firestore) Storage Status */}
+      <div className="rounded-xl border border-[#E4E4E8] bg-white p-4 space-y-2.5 dark:border-[#272732] dark:bg-[#15151B]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs">
+            {cloudStorageActive && user ? (
+              <>
+                <Cloud className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5 sm:mt-0" />
+                <span className="text-[#3F3F46] dark:text-[#D4D4D8]">
+                  Private Cloud Library connected for <strong>{user.email || user.displayName}</strong> on{' '}
+                  <code className="font-mono text-[11px]">{firebaseConfigStatus.projectId || 'pixora-studio-5b8dd'}</code>{' '}
+                  ({cloudSyncedCount} cloud-synced · {mergedAssets.length} total assets · {projects.length} designs).
+                </span>
+              </>
+            ) : (
+              <>
+                <CloudOff className="h-4 w-4 text-amber-500 shrink-0 mt-0.5 sm:mt-0" />
+                <span className="text-[#3F3F46] dark:text-[#D4D4D8]">
+                  {cloudStorageActive ? (
+                    'Currently saving locally in this browser. Sign in with Google to sync assets and folders to Firebase Cloud Storage.'
+                  ) : (
+                    <>
+                      <strong>Zero-Budget Beta Storage:</strong> Cloud Storage uploads are disabled until Firebase Storage &amp;{' '}
+                      <code className="font-mono text-[11px]">storage.rules</code> are configured. Uploaded photos stay private on this device in{' '}
+                      <strong>IndexedDB</strong> (not synced across devices).
+                    </>
+                  )}
+                </span>
+              </>
+            )}
+          </div>
+          {cloudStorageActive && !user && (
+            <button
+              type="button"
+              onClick={() => void signInWithGoogle()}
+              className="inline-flex h-8 items-center justify-center rounded-lg bg-[#6D28D9] px-3 text-xs font-medium text-white hover:bg-[#5B21B6] shrink-0 dark:bg-[#7C3AED]"
+            >
+              Sign in for Cloud Sync
+            </button>
           )}
         </div>
-        {!user && (
-          <button
-            type="button"
-            onClick={() => void signInWithGoogle()}
-            className="inline-flex h-8 items-center justify-center rounded-lg bg-[#6D28D9] px-3 text-xs font-medium text-white hover:bg-[#5B21B6] shrink-0 dark:bg-[#7C3AED]"
-          >
-            Sign in for Cloud Sync
-          </button>
+
+        {!cloudStorageActive && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#E4E4E8] text-[11px] dark:border-[#272732]">
+            <div className="rounded-lg bg-[#FAFAFB] px-3 py-2 text-[#52525B] dark:bg-[#1C1C24] dark:text-[#B4B4C0]">
+              <strong className="text-[#18181B] dark:text-[#F4F4F5]">Browser-Local (IndexedDB, this device only):</strong>{' '}
+              Uploaded product/shop photos, transparent PNG cutouts, asset images, and editable canvas layers.
+            </div>
+            <div className="rounded-lg bg-[#FAFAFB] px-3 py-2 text-[#52525B] dark:bg-[#1C1C24] dark:text-[#B4B4C0]">
+              <strong className="text-[#18181B] dark:text-[#F4F4F5]">Cloud-Synced (Firestore, signed-in accounts):</strong>{' '}
+              Account profile, AI quota counters, brand kits, folder names, project metadata, and social calendar posts.
+            </div>
+          </div>
         )}
       </div>
 
@@ -807,7 +838,7 @@ export function LibraryScreen() {
                 <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[#71717A] dark:text-[#8A8A98]">
                   {searchQuery.trim()
                     ? 'Try another search term or switch back to All Assets.'
-                    : 'Drag and drop PNG, JPG, WebP, or SVG files here, or upload from your device. Signed-in accounts sync privately to Firebase Storage.'}
+                    : 'Drag and drop PNG, JPG, WebP, or SVG files here, or upload from your device. Photos are stored privately in this browser using IndexedDB (device-local).'}
                 </p>
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                   {searchQuery.trim() || selectedFolderId !== 'all' ? (
@@ -885,7 +916,7 @@ export function LibraryScreen() {
                           ) : (
                             <>
                               <CloudOff className="h-3 w-3" />
-                              Local
+                              Local (IndexedDB)
                             </>
                           )}
                         </span>
@@ -980,7 +1011,7 @@ export function LibraryScreen() {
                                 Use as Logo
                               </button>
                             )}
-                            {user && !isCloud && !isSyncing && (
+                            {cloudStorageActive && user && !isCloud && !isSyncing && (
                               <button
                                 type="button"
                                 onClick={() => void syncSingleAssetToCloud(asset)}

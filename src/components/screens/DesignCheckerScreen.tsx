@@ -27,6 +27,7 @@ import type {
   UploadedDesignCheckReport,
 } from '../../types/ai';
 import type { Project, ProjectDocument } from '../../types/workspace';
+import { BetaAccessGate } from '../ui/BetaAccessGate';
 
 type CheckerTab = 'saved' | 'upload';
 
@@ -207,7 +208,7 @@ function buildSnapshotAndLocalAudit(project: Project, doc: ProjectDocument): Loc
 
 export function DesignCheckerScreen() {
   const { projects, openProjectInEditor, openFeedbackModal, navigate, pushToast } = useWorkspace();
-  const { isSignedIn, signInWithGoogle, signingIn, refreshAccountData } = useAuth();
+  const { isSignedIn, betaAccess, signInWithGoogle, signingIn, refreshAccountData } = useAuth();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<CheckerTab>('saved');
@@ -348,6 +349,10 @@ export function DesignCheckerScreen() {
       setLoadingUploadAI(false);
     }
   };
+
+  if (isSignedIn && betaAccess.checked && !betaAccess.allowed) {
+    return <BetaAccessGate featureName="AI Design Checker" />;
+  }
 
   return (
     <div className="space-y-6">

@@ -4,17 +4,25 @@ import {
   BarChart3,
   Download,
   Info,
+  Plus,
   RefreshCw,
   Shield,
   Sparkles,
+  Trash2,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { fetchAdminMetrics } from '../../lib/aiClient';
+import {
+  addAdminBetaTester,
+  fetchAdminBetaTesters,
+  fetchAdminMetrics,
+  removeAdminBetaTester,
+} from '../../lib/aiClient';
 import { updateFeedbackStatusAsAdmin } from '../../lib/firestoreWorkspace';
 import { formatDateTimeInTimezone } from '../../lib/saas/plans';
-import type { AdminMetricsResponse, FeedbackStatus } from '../../types/saas';
+import type { AdminMetricsResponse, BetaTesterEntry, FeedbackStatus } from '../../types/saas';
 
 export function AdminDashboardScreen() {
   const { authReady, isAdmin, userProfile } = useAuth();
@@ -24,6 +32,14 @@ export function AdminDashboardScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [betaTesters, setBetaTesters] = useState<BetaTesterEntry[]>([]);
+  const [betaFirestoreAvailable, setBetaFirestoreAvailable] = useState(true);
+  const [betaNotice, setBetaNotice] = useState<string | null>(null);
+  const [betaError, setBetaError] = useState<string | null>(null);
+  const [newTesterEmail, setNewTesterEmail] = useState('');
+  const [newTesterNote, setNewTesterNote] = useState('');
+  const [savingTester, setSavingTester] = useState(false);
+
   const activeTimezone = userProfile?.timezone || settings.timezone || 'UTC';
   const activeLocale = userProfile?.language || settings.language || 'en-US';
 
@@ -31,9 +47,21 @@ export function AdminDashboardScreen() {
     if (!isAdmin) return;
     setLoading(true);
     setError(null);
+    setBetaError(null);
     try {
-      const data = await fetchAdminMetrics();
-      setMetrics(data);
+      const [metricsData, betaData] = await Promise.all([
+        fetchAdminMetrics(),
+        fetchAdminBetaTesters().catch((err) => {
+          setBetaError(err instanceof Error ? err.message : 'Could not load beta allowlist.');
+          return null;
+        }),
+      ]);
+      setMetrics(metricsData);
+      if (betaData) {
+        setBetaTesters(betaData.testers);
+        setBetaFirestoreAvailable(betaData.firestoreAvailable);
+        setBetaNotice(betaData.notice || null);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Unable to load admin metrics from server.'
@@ -50,6 +78,38 @@ export function AdminDashboardScreen() {
       setLoading(false);
     }
   }, [isAdmin, loadMetrics]);
+
+  const handleAddBetaTester = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTesterEmail.trim()) return;
+    setSavingTester(true);
+    setBetaError(null);
+    try {
+      const added = await addAdminBetaTester({
+        email: newTesterEmail.trim(),
+        note: newTesterNote.trim() || undefined,
+      });
+      setBetaTesters((prev) => [added, ...prev.filter((item) => item.id !== added.id)]);
+      setNewTesterEmail('');
+      setNewTesterNote('');
+      pushToast({ title: 'Beta tester approved', description: added.email, tone: 'success' });
+    } catch (err) {
+      setBetaError(err instanceof Error ? err.message : 'Could not add beta tester.');
+    } finally {
+      setSavingTester(false);
+    }
+  };
+
+  const handleRemoveBetaTester = async (entry: BetaTesterEntry) => {
+    setBetaError(null);
+    try {
+      await removeAdminBetaTester(entry.id);
+      setBetaTesters((prev) => prev.filter((item) => item.id !== entry.id));
+      pushToast({ title: 'Beta tester removed', description: entry.email, tone: 'neutral' });
+    } catch (err) {
+      setBetaError(err instanceof Error ? err.message : 'Could not remove beta tester.');
+    }
+  };
 
   const handleFeedbackStatusChange = async (feedbackId: string, status: FeedbackStatus) => {
     try {
@@ -262,7 +322,9 @@ export function AdminDashboardScreen() {
                   Access &amp; Auth Posture
                 </p>
                 <p className="text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                  Shared privately via app URL + Google Sign-In (`pixora-studio-5b8dd`). No hard email allowlist lock is enforced unless added later; every user workspace is strictly UID-isolated.
+                  Fail-closed server allowlist enforced across AI, Quota, Activity, and Team APIs via Firebase Admin claims,{' '}
+                  <code className="font-mono text-[11px]">BETA_ALLOWED_EMAILS</code>, and Firestore{' '}
+                  <code className="font-mono text-[11px]">/betaAllowlist</code>.
                 </p>
               </div>
               <div className="rounded-xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200/70 dark:border-neutral-800 p-3.5 space-y-1">
@@ -275,13 +337,114 @@ export function AdminDashboardScreen() {
               </div>
               <div className="rounded-xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200/70 dark:border-neutral-800 p-3.5 space-y-1">
                 <p className="font-semibold text-neutral-900 dark:text-neutral-100">
-                  Firebase Free-Tier Caps
+                  Zero-Budget Storage Mode
                 </p>
                 <p className="text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                  Spark limits: 50k Firestore reads &amp; 20k writes/day, 1 GiB DB; Storage 5 GB / 1 GB/day download (note: `.firebasestorage.app` bucket requires Console initialization).
+                  Firebase Storage cloud media uploads stay disabled (no Blaze upgrade). Customer photos persist locally via browser IndexedDB; projects, brands, and plans sync via Firestore Spark free tier.
                 </p>
               </div>
             </div>
+          </section>
+
+          {/* Closed Beta Tester Allowlist Management */}
+          <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <UserCheck className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                <h2 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                  Closed Beta Tester Allowlist ({betaTesters.length})
+                </h2>
+              </div>
+              <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                Firestore rules {betaFirestoreAvailable ? 'connected' : 'pending deployment'}
+              </span>
+            </div>
+
+            {betaNotice && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200">
+                {betaNotice}
+              </div>
+            )}
+            {betaError && (
+              <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 p-3 text-xs text-rose-800 dark:text-rose-200">
+                {betaError}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => void handleAddBetaTester(e)}
+              className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end"
+            >
+              <label className="flex-1 text-xs">
+                <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                  Approved Tester Google Email
+                </span>
+                <input
+                  type="email"
+                  required
+                  value={newTesterEmail}
+                  onChange={(e) => setNewTesterEmail(e.target.value)}
+                  placeholder="tester@gmail.com"
+                  className="mt-1 h-9 w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-950 px-3 text-xs text-neutral-900 dark:text-neutral-100"
+                />
+              </label>
+              <label className="sm:w-56 text-xs">
+                <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                  Optional Note
+                </span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={newTesterNote}
+                  onChange={(e) => setNewTesterNote(e.target.value)}
+                  placeholder="e.g. Shop owner cohort 1"
+                  className="mt-1 h-9 w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-950 px-3 text-xs text-neutral-900 dark:text-neutral-100"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={savingTester}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 px-3.5 text-xs font-medium text-white disabled:opacity-60"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {savingTester ? 'Saving...' : 'Approve Email'}
+              </button>
+            </form>
+
+            {betaTesters.length === 0 ? (
+              <p className="text-xs text-neutral-500 py-2">
+                No external beta tester emails added yet. Verified Admin accounts retain automatic access.
+              </p>
+            ) : (
+              <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                {betaTesters.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-neutral-900 dark:text-neutral-100 truncate">
+                        {entry.email}
+                      </p>
+                      <p className="text-[11px] text-neutral-500">
+                        Source: {entry.source === 'env' ? 'Server env (BETA_ALLOWED_EMAILS)' : 'Firestore /betaAllowlist'} · Status: {entry.status}
+                        {entry.note ? ` · ${entry.note}` : ''}
+                      </p>
+                    </div>
+                    {entry.source === 'firestore' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveBetaTester(entry)}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

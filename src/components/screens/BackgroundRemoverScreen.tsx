@@ -661,7 +661,7 @@ export function BackgroundRemoverScreen() {
                   className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#E4E4E8] bg-white px-4 text-xs font-medium text-[#18181B] hover:bg-[#F4F4F6] disabled:opacity-50 dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#F4F4F5]"
                 >
                   <FolderPlus className="h-3.5 w-3.5" />
-                  Save to Cloud Library
+                  Save Cutout to Local Library
                 </button>
                 <button
                   type="button"

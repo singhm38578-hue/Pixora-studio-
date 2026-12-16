@@ -178,6 +178,21 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidBetaAllowlistEntry(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'email', 'status', 'addedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'email', 'status', 'note', 'addedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == entryId &&
+        isValidId(data.id) &&
+        isValidEmail(data.email) &&
+        data.status in ['active', 'revoked'] &&
+        (!('note' in data) || isValidString(data.note, 0, 120)) &&
+        isValidId(data.addedByUid);
+    }
+
     // ===============================================================
     // COLLECTION: /users/{userId}
     // ===============================================================
@@ -469,6 +484,29 @@ service cloud.firestore {
       allow get: if isValidId(adminUid) && isAdmin();
       allow list: if isAdmin();
       allow create, update, delete: if false;
+    }
+
+    // ===============================================================
+    // COLLECTION: /betaAllowlist/{entryId} (Closed-Beta Tester Allowlist)
+    // Zero PII leak: non-admins cannot list entries or read other testers' emails.
+    // ===============================================================
+    match /betaAllowlist/{entryId} {
+      allow get: if isValidId(entryId) && (
+        isAdmin() ||
+        (isVerifiedUser() && resource != null && resource.data.email == request.auth.token.email)
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(entryId) &&
+        isAdmin() &&
+        isValidBetaAllowlistEntry(incoming(), entryId) &&
+        incoming().addedByUid == request.auth.uid;
+      allow update: if isValidId(entryId) &&
+        isAdmin() &&
+        isValidBetaAllowlistEntry(incoming(), entryId) &&
+        incoming().id == existing().id &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(entryId) && isAdmin();
     }
 
     // ===============================================================
