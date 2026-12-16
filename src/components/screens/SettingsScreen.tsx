@@ -413,7 +413,7 @@ export function SettingsScreen() {
                 Local-first storage, on-demand AI processing
               </p>
               <p className="text-xs leading-relaxed">
-                Your projects, editable canvas documents, uploaded images, brand kit, and preferences remain stored locally in your device&apos;s IndexedDB and browser storage. When you explicitly use AI Generator, Talk to Your Design, Quality Checker, or Smart Resize, only your prompt and lightweight layout metadata (never uploaded image binaries) are sent through the server-side Gemini API.
+                Your projects, editable canvas documents, uploaded images, brand profiles, and preferences are stored privately on this device (and synced to Firebase when you sign in). Background Remover runs 100% locally in your browser. When you explicitly trigger AI Layout Generator, AI Content Writer, Talk to Your Design, or Smart Resize, only your prompt and lightweight layout metadata are sent to the server-side Gemini API; only the Uploaded Design Image mode in AI Design Checker sends the selected design image for visual critique.
               </p>
               <p className="text-xs leading-relaxed">
                 Clearing your browser site data or clicking &ldquo;Clear Local Data&rdquo; above permanently removes your stored items from this device. Use &ldquo;Export Local Backup&rdquo; whenever you want a copy.

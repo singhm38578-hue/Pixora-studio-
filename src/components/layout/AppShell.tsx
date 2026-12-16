@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   CalendarDays,
+  Compass,
   CreditCard,
   Eraser,
   FolderKanban,
@@ -12,6 +13,7 @@ import {
   LayoutTemplate,
   LogIn,
   Menu,
+  MessageSquarePlus,
   Moon,
   Palette,
   PenTool,
@@ -77,7 +79,8 @@ const ADMIN_NAV_ITEM: NavItemConfig = {
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { activeSection, navigate, resolvedTheme, updateSettings } = useWorkspace();
+  const { activeSection, navigate, resolvedTheme, updateSettings, openFeedbackModal } =
+    useWorkspace();
   const {
     isSignedIn,
     isAdmin,
@@ -90,6 +93,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     authError,
     isEmbeddedPreview,
     clearAuthError,
+    openOnboardingModal,
   } = useAuth();
   const { t, isHindi, toggleHindiEnglish } = useI18n();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -298,6 +302,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
               <span className="font-mono-tabular text-[11px] text-[#6D28D9] dark:text-[#A78BFA]">
                 {isHindi ? 'EN' : 'हिं'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openOnboardingModal}
+              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-[#52525B] transition-studio hover:bg-[#F4F4F6] hover:text-[#18181B] dark:text-[#B4B4C0] dark:hover:bg-[#1C1C24] dark:hover:text-[#F4F4F5]"
+            >
+              <span className="flex items-center gap-2.5">
+                <Compass className="h-3.5 w-3.5 text-[#6D28D9] dark:text-[#A78BFA]" />
+                <span>Quick Start Guide</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openFeedbackModal({ pageContext: `/${activeSection}` })}
+              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-[#52525B] transition-studio hover:bg-[#F4F4F6] hover:text-[#18181B] dark:text-[#B4B4C0] dark:hover:bg-[#1C1C24] dark:hover:text-[#F4F4F5]"
+            >
+              <span className="flex items-center gap-2.5">
+                <MessageSquarePlus className="h-3.5 w-3.5 text-[#6D28D9] dark:text-[#A78BFA]" />
+                <span>Beta Feedback / Bug</span>
               </span>
             </button>
 
@@ -720,7 +746,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
 
-            <div className="mt-3 border-t border-[#E4E4E8] pt-3 dark:border-[#272732]">
+            <div className="mt-3 space-y-1 border-t border-[#E4E4E8] pt-3 dark:border-[#272732]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openOnboardingModal();
+                }}
+                className="flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium text-[#18181B] hover:bg-[#F4F4F6] dark:text-[#F4F4F5] dark:hover:bg-[#1C1C24]"
+              >
+                <Compass className="h-4 w-4 shrink-0 text-[#6D28D9] dark:text-[#A78BFA]" />
+                <span>Quick Start Guide</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openFeedbackModal({ pageContext: `/${activeSection}` });
+                }}
+                className="flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium text-[#18181B] hover:bg-[#F4F4F6] dark:text-[#F4F4F5] dark:hover:bg-[#1C1C24]"
+              >
+                <MessageSquarePlus className="h-4 w-4 shrink-0 text-[#6D28D9] dark:text-[#A78BFA]" />
+                <span>Beta Feedback / Bug</span>
+              </button>
               <button
                 type="button"
                 onClick={toggleQuickTheme}

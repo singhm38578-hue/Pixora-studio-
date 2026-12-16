@@ -81,9 +81,12 @@ export async function computeLiveAdminMetrics(
 
     if (
       eventType === 'ai_generate' ||
+      eventType === 'ai_image' ||
       eventType === 'ai_edit' ||
       eventType === 'ai_quality' ||
-      eventType === 'ai_resize'
+      eventType === 'ai_resize' ||
+      eventType === 'ai_writer' ||
+      eventType === 'ai_design_check'
     ) {
       totalAIRequests += 1;
       totalTokens += Number(data.estimatedTokens || 0);

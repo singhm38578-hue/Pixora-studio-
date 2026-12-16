@@ -49,6 +49,10 @@ async function postAI<TReq, TRes>(endpoint: string, body: TReq): Promise<TRes> {
         body: JSON.stringify(body),
       });
     } catch {
+      void reportClientError({
+        feature: endpoint.slice(0, 60),
+        errorCode: 'NETWORK_ERROR',
+      });
       throw new AIClientError(
         {
           code: 'NETWORK_ERROR',
@@ -269,4 +273,27 @@ export async function fetchAdminMetrics(): Promise<AdminMetricsResponse> {
     throw new Error(data.error || `Failed to load admin metrics (${res.status}).`);
   }
   return data as AdminMetricsResponse;
+}
+
+export async function reportClientError(params: {
+  feature: string;
+  errorCode: string;
+}): Promise<void> {
+  try {
+    const authHeaders = await getAuthHeaders();
+    if (!authHeaders.Authorization) return;
+    await fetch('/api/account/error-report', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({
+        feature: params.feature.slice(0, 60),
+        errorCode: params.errorCode.slice(0, 60),
+      }),
+    });
+  } catch {
+    // Non-blocking error telemetry
+  }
 }

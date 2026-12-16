@@ -134,6 +134,7 @@ export function AIDesignGenerator() {
     aiPromptHistory,
     addAIPromptHistory,
     deleteAIPromptHistory,
+    openFeedbackModal,
     navigate,
     pushToast,
   } = useWorkspace();
@@ -769,6 +770,22 @@ export function AIDesignGenerator() {
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
                         Retry
+                      </button>
+                    )}
+                    {layoutError.code !== 'AUTH_REQUIRED' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openFeedbackModal({
+                            category: 'ai_failure',
+                            title: `AI Layout Generator failed (${layoutError.code || 'ERROR'})`,
+                            message: layoutError.message,
+                            pageContext: '/create',
+                          })
+                        }
+                        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 text-xs font-medium text-[#991B1B] hover:bg-red-50 dark:border-red-800 dark:bg-[#1C1C24] dark:text-red-200"
+                      >
+                        Report Failed AI
                       </button>
                     )}
                   </div>

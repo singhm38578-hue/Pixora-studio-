@@ -1,8 +1,11 @@
 import {
   ArrowRight,
+  CalendarDays,
+  CheckCircle2,
+  Eraser,
+  FileText,
   FolderOpen,
   Heart,
-  ImagePlus,
   Images,
   Layers,
   LayoutTemplate,
@@ -11,6 +14,7 @@ import {
   Sparkles,
   Stamp,
   SwatchBook,
+  Users,
   Wand2,
 } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
@@ -264,16 +268,16 @@ export function HomeScreen() {
           <div className="max-w-2xl">
             <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6D28D9] dark:text-[#A78BFA]">
               <Sparkles className="h-3.5 w-3.5" />
-              AI Design Generator
+              AI Design Studio &amp; Smart Tools
             </p>
             <h2
               id="home-ai-heading"
               className="mt-1.5 font-display text-xl font-semibold tracking-tight text-[#18181B] sm:text-2xl dark:text-[#F4F4F5]"
             >
-              Generate Editable Layouts or Visual Artwork From a Prompt
+              Generate Editable Layouts, Marketing Copy &amp; Quality Audits
             </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
-              PIXORA STUDIO separates structured editable canvas generation from AI image generation so you always know exactly what you are creating.
+              Turn prompts into editable canvas layers, write Hindi and English copy, remove photo backgrounds locally, and upload your own shop photos into ready-to-edit frames.
             </p>
           </div>
           <button
@@ -281,7 +285,7 @@ export function HomeScreen() {
             onClick={() => openCreateWithAIMode('layout')}
             className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#6D28D9] px-4 text-xs font-medium text-white transition-studio hover:bg-[#5B21B6] whitespace-nowrap shrink-0 dark:bg-[#7C3AED] dark:hover:bg-[#8B5CF6]"
           >
-            Open AI Studio
+            Open AI Layout Generator
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -291,7 +295,7 @@ export function HomeScreen() {
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold text-[#6D28D9] dark:text-[#C4B5FD]">
                 <Wand2 className="h-4 w-4" />
-                Mode A · AI Design Layout
+                Mode A · Editable AI Design Layout
               </div>
               <h3 className="mt-2 font-display text-base font-semibold text-[#18181B] dark:text-[#F4F4F5]">
                 Prompt to Editable Canvas Layers
@@ -315,24 +319,30 @@ export function HomeScreen() {
           <div className="flex flex-col justify-between rounded-xl border border-[#E4E4E8] bg-[#FAFAFB] p-4 sm:p-5 dark:border-[#272732] dark:bg-[#1C1C24]">
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold text-[#6D28D9] dark:text-[#C4B5FD]">
-                <ImagePlus className="h-4 w-4" />
-                Mode B · AI Image Generation
+                <Eraser className="h-4 w-4" />
+                Creator Toolkit · Zero Extra Cost
               </div>
               <h3 className="mt-2 font-display text-base font-semibold text-[#18181B] dark:text-[#F4F4F5]">
-                Generate Artwork &amp; Add to Editor
+                Background Remover, AI Writer &amp; Design Checker
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
-                Describe a background, product scene, or illustration with your preferred aspect ratio. Generated images can be downloaded or inserted directly onto an editable canvas layer.
+                Upload real shop photos with local transparent cutouts, generate Hindi/English captions, or audit any design for contrast and spacing. (Paid AI image &amp; video generation remain paused for a future release.)
               </p>
             </div>
-            <div className="mt-4">
+            <div className="mt-4 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => openCreateWithAIMode('image')}
+                onClick={() => navigate('bg-remover')}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-3.5 text-xs font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] dark:border-[#363645] dark:bg-[#15151B] dark:text-[#F4F4F5] dark:hover:bg-[#24242F]"
               >
-                Open AI Image Mode
-                <ArrowRight className="h-3.5 w-3.5" />
+                Remove Background
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('writer')}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4E4E8] bg-white px-3.5 text-xs font-medium text-[#18181B] transition-studio hover:bg-[#F4F4F6] dark:border-[#363645] dark:bg-[#15151B] dark:text-[#F4F4F5] dark:hover:bg-[#24242F]"
+              >
+                AI Content Writer
               </button>
             </div>
           </div>
@@ -467,18 +477,50 @@ export function HomeScreen() {
 
           <button
             type="button"
-            onClick={() => openLibraryWithTab('uploaded')}
+            onClick={() => navigate('writer')}
             className="group flex items-center justify-between gap-2 rounded-xl border border-[#E4E4E8] bg-white p-3.5 text-left transition-studio hover:border-[#6D28D9]/45 sm:p-4 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
-                Upload Asset
+                AI Content Writer
               </p>
               <p className="mt-0.5 truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
-                Images, logos &amp; backdrops
+                Hindi &amp; English captions
               </p>
             </div>
-            <ImagePlus className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
+            <FileText className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('bg-remover')}
+            className="group flex items-center justify-between gap-2 rounded-xl border border-[#E4E4E8] bg-white p-3.5 text-left transition-studio hover:border-[#6D28D9]/45 sm:p-4 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
+                Background Remover
+              </p>
+              <p className="mt-0.5 truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
+                Local transparent PNG cutout
+              </p>
+            </div>
+            <Eraser className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('design-checker')}
+            className="group flex items-center justify-between gap-2 rounded-xl border border-[#E4E4E8] bg-white p-3.5 text-left transition-studio hover:border-[#6D28D9]/45 sm:p-4 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
+                AI Design Checker
+              </p>
+              <p className="mt-0.5 truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
+                Readability &amp; contrast audit
+              </p>
+            </div>
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
           </button>
 
           <button
@@ -491,10 +533,42 @@ export function HomeScreen() {
                 Brand Workspace
               </p>
               <p className="mt-0.5 truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
-                Logo, colors &amp; fonts
+                Multi-brand logos &amp; palettes
               </p>
             </div>
             <Palette className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('planner')}
+            className="group flex items-center justify-between gap-2 rounded-xl border border-[#E4E4E8] bg-white p-3.5 text-left transition-studio hover:border-[#6D28D9]/45 sm:p-4 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
+                Social Planner
+              </p>
+              <p className="mt-0.5 truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
+                Content calendar &amp; status
+              </p>
+            </div>
+            <CalendarDays className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('teams')}
+            className="group flex items-center justify-between gap-2 rounded-xl border border-[#E4E4E8] bg-white p-3.5 text-left transition-studio hover:border-[#6D28D9]/45 sm:p-4 dark:border-[#272732] dark:bg-[#15151B] dark:hover:border-[#8B5CF6]/50"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
+                Team Collaboration
+              </p>
+              <p className="mt-0.5 truncate text-xs text-[#71717A] dark:text-[#8A8A98]">
+                Role-based shared spaces
+              </p>
+            </div>
+            <Users className="h-4 w-4 shrink-0 text-[#71717A] transition-studio group-hover:text-[#6D28D9] dark:text-[#8A8A98] dark:group-hover:text-[#A78BFA]" />
           </button>
         </div>
       </section>

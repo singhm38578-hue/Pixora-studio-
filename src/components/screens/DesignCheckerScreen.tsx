@@ -206,7 +206,7 @@ function buildSnapshotAndLocalAudit(project: Project, doc: ProjectDocument): Loc
 }
 
 export function DesignCheckerScreen() {
-  const { projects, openProjectInEditor, navigate, pushToast } = useWorkspace();
+  const { projects, openProjectInEditor, openFeedbackModal, navigate, pushToast } = useWorkspace();
   const { isSignedIn, signInWithGoogle, signingIn, refreshAccountData } = useAuth();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -493,10 +493,28 @@ export function DesignCheckerScreen() {
             {savedError && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900 dark:border-red-900/50 dark:bg-red-950/35 dark:text-red-200"
+                className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900 dark:border-red-900/50 dark:bg-red-950/35 dark:text-red-200"
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{savedError}</span>
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{savedError}</span>
+                </div>
+                {isSignedIn && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openFeedbackModal({
+                        category: 'ai_failure',
+                        title: 'AI Design Checker failed on saved design',
+                        message: savedError,
+                        pageContext: '/design-checker',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-current/30 bg-white px-2.5 py-1 text-[11px] font-medium dark:bg-[#1C1C24]"
+                  >
+                    Report AI Issue
+                  </button>
+                )}
               </div>
             )}
           </section>
@@ -721,16 +739,34 @@ export function DesignCheckerScreen() {
                 className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900 dark:border-red-900/50 dark:bg-red-950/35 dark:text-red-200"
               >
                 <p>{uploadError.message}</p>
-                {uploadError.code === 'AUTH_REQUIRED' && (
-                  <button
-                    type="button"
-                    disabled={signingIn}
-                    onClick={() => void signInWithGoogle()}
-                    className="rounded-md bg-[#6D28D9] px-3 py-1.5 text-xs font-medium text-white"
-                  >
-                    Sign in with Google
-                  </button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {uploadError.code === 'AUTH_REQUIRED' && (
+                    <button
+                      type="button"
+                      disabled={signingIn}
+                      onClick={() => void signInWithGoogle()}
+                      className="rounded-md bg-[#6D28D9] px-3 py-1.5 text-xs font-medium text-white"
+                    >
+                      Sign in with Google
+                    </button>
+                  )}
+                  {uploadError.code && uploadError.code !== 'AUTH_REQUIRED' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openFeedbackModal({
+                          category: 'ai_failure',
+                          title: `AI Design Checker failed (${uploadError.code})`,
+                          message: uploadError.message,
+                          pageContext: '/design-checker',
+                        })
+                      }
+                      className="rounded-md border border-current/30 bg-white px-2.5 py-1 text-[11px] font-medium dark:bg-[#1C1C24]"
+                    >
+                      Report AI Issue
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 

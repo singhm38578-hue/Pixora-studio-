@@ -70,6 +70,7 @@ export function AIContentWriterScreen() {
   const {
     brandKit,
     openPlannerWithDraft,
+    openFeedbackModal,
     navigate,
     pushToast,
   } = useWorkspace();
@@ -473,6 +474,22 @@ export function AIContentWriterScreen() {
                   >
                     <RefreshCw className="h-3 w-3" />
                     Retry
+                  </button>
+                )}
+                {error.code !== 'AUTH_REQUIRED' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openFeedbackModal({
+                        category: 'ai_failure',
+                        title: `AI Content Writer failed (${error.code || 'ERROR'})`,
+                        message: `Error message: ${error.message}\nLanguage: ${language}, Tone: ${tone}`,
+                        pageContext: '/writer',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-current/30 bg-white px-2.5 py-1 text-xs font-medium dark:bg-[#1C1C24]"
+                  >
+                    Report Failed AI
                   </button>
                 )}
               </div>

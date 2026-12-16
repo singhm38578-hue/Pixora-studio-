@@ -200,6 +200,7 @@ export const PRIVATE_DISALLOW_PATHS: string[] = Object.values(APP_ROUTES)
 
 export function resolveSectionFromPathname(pathname: string): NavSection {
   const normalized = pathname.replace(/\/+$/, '') || '/';
+  if (normalized === '/plans') return 'plans';
   const match = Object.values(APP_ROUTES).find((route) => route.path === normalized);
   return match ? match.section : 'home';
 }

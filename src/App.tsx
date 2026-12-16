@@ -6,6 +6,7 @@ import { HomeScreen } from './components/screens/HomeScreen';
 import { SeoHead } from './components/seo/SeoHead';
 import { ProjectDetailModal } from './components/ui/ProjectDetailModal';
 import { OnboardingModal } from './components/ui/OnboardingModal';
+import { BetaFeedbackModal } from './components/ui/BetaFeedbackModal';
 import { LegalModal } from './components/ui/LegalModal';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { ToastContainer } from './components/ui/ToastContainer';
@@ -118,6 +119,7 @@ function WorkspaceRouter() {
         >
           <DesignEditorScreen project={activeEditorProject} onExit={closeEditor} />
         </Suspense>
+        <BetaFeedbackModal />
         <LegalModal />
       </>
     );
@@ -197,6 +199,7 @@ function WorkspaceRouter() {
       <Suspense fallback={<ScreenFallback />}>{screen}</Suspense>
       <ProjectDetailModal />
       <OnboardingModal />
+      <BetaFeedbackModal />
       <LegalModal />
     </AppShell>
   );

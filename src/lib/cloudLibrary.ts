@@ -99,7 +99,7 @@ export async function uploadLibraryAssetToCloud(
       {
         id: asset.id,
         ownerId: uid,
-        name: asset.name,
+        name: (asset.name.trim() || 'Untitled Asset').slice(0, 140),
         category: asset.category,
         kind: asset.kind,
         folderId: asset.folderId ?? null,

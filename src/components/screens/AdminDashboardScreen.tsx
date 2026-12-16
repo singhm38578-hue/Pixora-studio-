@@ -245,6 +245,45 @@ export function AdminDashboardScreen() {
             </p>
           </section>
 
+          {/* Controlled Beta Cohort Controls & ₹0 Cost Guardrails */}
+          <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                Controlled Beta Controls &amp; Operating Cost Guardrails
+              </h2>
+              <span className="text-[11px] font-mono text-violet-700 dark:text-violet-300 tabular-nums">
+                Beta cohort: {metrics.users.total} / 20 target testers
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="rounded-xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200/70 dark:border-neutral-800 p-3.5 space-y-1">
+                <p className="font-semibold text-neutral-900 dark:text-neutral-100">
+                  Access &amp; Auth Posture
+                </p>
+                <p className="text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                  Shared privately via app URL + Google Sign-In (`pixora-studio-5b8dd`). No hard email allowlist lock is enforced unless added later; every user workspace is strictly UID-isolated.
+                </p>
+              </div>
+              <div className="rounded-xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200/70 dark:border-neutral-800 p-3.5 space-y-1">
+                <p className="font-semibold text-neutral-900 dark:text-neutral-100">
+                  AI &amp; Abuse Limits (Active)
+                </p>
+                <p className="text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                  Free Plan capped at 10 AI actions/user/month (`gemini-3.5-flash-lite`) + 25 req/min IP limiter. Paid AI image/video generation and automated billing remain disabled.
+                </p>
+              </div>
+              <div className="rounded-xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200/70 dark:border-neutral-800 p-3.5 space-y-1">
+                <p className="font-semibold text-neutral-900 dark:text-neutral-100">
+                  Firebase Free-Tier Caps
+                </p>
+                <p className="text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                  Spark limits: 50k Firestore reads &amp; 20k writes/day, 1 GiB DB; Storage 5 GB / 1 GB/day download (note: `.firebasestorage.app` bucket requires Console initialization).
+                </p>
+              </div>
+            </div>
+          </section>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Most-Used Features */}
             <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 space-y-3">

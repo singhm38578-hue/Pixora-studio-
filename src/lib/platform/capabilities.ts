@@ -89,6 +89,27 @@ export const STUDIO_MODULES_REGISTRY: StudioModuleDefinition[] = [
     summary: 'AI-assisted layout reflow across Instagram, YouTube, Facebook, Poster, Flyer, and Presentation formats.',
   },
   {
+    id: 'creative-cloud-library',
+    name: 'Creative Cloud Library & Folders',
+    status: 'active',
+    tierLabel: 'Free',
+    summary: 'Organize uploaded photos, logos, transparent cutouts, and folders with Firebase Cloud sync.',
+  },
+  {
+    id: 'ai-content-writer-bg-remover',
+    name: 'AI Content Writer & Background Remover',
+    status: 'active',
+    tierLabel: 'Free',
+    summary: 'Hindi and English marketing copywriter plus 100% local transparent PNG background removal.',
+  },
+  {
+    id: 'social-planner-teams',
+    name: 'Social Media Planner & Team Collaboration',
+    status: 'active',
+    tierLabel: 'Free',
+    summary: 'Monthly post calendar tracking and role-based Team Workspaces (Owner, Admin, Editor, Viewer).',
+  },
+  {
     id: 'one-idea-campaign',
     name: 'One Idea → Complete Campaign',
     status: 'planned',
@@ -101,13 +122,6 @@ export const STUDIO_MODULES_REGISTRY: StudioModuleDefinition[] = [
     status: 'planned',
     tierLabel: 'Planned Future Module',
     summary: 'Automatic brand consistency recall across multi-project campaign sets.',
-  },
-  {
-    id: 'creative-asset-management',
-    name: 'Creative Asset Management',
-    status: 'planned',
-    tierLabel: 'Planned Future Module',
-    summary: 'Team-ready asset tagging, collections, and cloud synchronization.',
   },
 ];
 

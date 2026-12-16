@@ -169,7 +169,7 @@ service cloud.firestore {
           'pageContext', 'status', 'createdAt'
         ]) &&
         isValidId(data.uid) &&
-        data.category in ['rating', 'bug', 'feature_request', 'suggestion'] &&
+        data.category in ['rating', 'bug', 'feature_request', 'suggestion', 'ai_failure'] &&
         data.rating is int && data.rating >= 0 && data.rating <= 5 &&
         isValidString(data.title, 1, 140) &&
         isValidString(data.message, 1, 2000) &&
@@ -288,6 +288,7 @@ service cloud.firestore {
         allow create, update: if isValidId(userId) &&
           isValidId(profileId) &&
           isOwner(userId) &&
+          incoming().ownerId == userId &&
           isValidString(incoming().name, 1, 100);
         allow delete: if isValidId(userId) && isValidId(profileId) && isOwner(userId);
       }

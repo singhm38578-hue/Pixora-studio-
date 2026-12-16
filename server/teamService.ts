@@ -1,19 +1,19 @@
 import crypto from 'node:crypto';
-import type { VerifiedAuthUser } from './firebaseAuth';
+import type { VerifiedAuthUser } from './firebaseAuth.ts';
 import {
   getAdminFirestore,
   getFirestoreRestBaseUrl,
   getPublicFirebaseWebConfig,
   parseFirestoreDocument,
   toFirestoreFields,
-} from './firebaseAuth';
+} from './firebaseAuth.ts';
 import type {
   TeamInvite,
   TeamMember,
   TeamRole,
   TeamSharedProject,
   TeamWorkspace,
-} from '../src/types/workspace';
+} from '../src/types/workspace.ts';
 
 export class TeamServiceError extends Error {
   status: number;

@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { reportClientError } from '../../lib/aiClient';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -29,6 +30,10 @@ export class ErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error): void {
     console.error('PIXORA STUDIO ErrorBoundary caught:', error);
+    void reportClientError({
+      feature: 'ui_error_boundary',
+      errorCode: error?.name || 'RENDER_ERROR',
+    });
   }
 
   render() {

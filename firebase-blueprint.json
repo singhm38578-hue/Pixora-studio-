@@ -311,6 +311,7 @@
           "type": "string",
           "enum": [
             "ai_generate",
+            "ai_image",
             "ai_edit",
             "ai_quality",
             "ai_resize",
@@ -364,7 +365,7 @@
         },
         "category": {
           "type": "string",
-          "enum": ["rating", "bug", "feature_request", "suggestion"]
+          "enum": ["rating", "bug", "feature_request", "suggestion", "ai_failure"]
         },
         "rating": {
           "type": "integer"

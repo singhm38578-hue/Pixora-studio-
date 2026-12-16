@@ -594,7 +594,7 @@ export async function fetchUserBrandProfiles(uid: string): Promise<BrandProfile[
         const data = d.data();
         return {
           id: String(data.id || d.id),
-          brandName: String(data.brandName || ''),
+          brandName: String(data.brandName || data.name || ''),
           businessDescription: String(data.businessDescription || ''),
           tagline: String(data.tagline || ''),
           logoDataUrl: typeof data.logoDataUrl === 'string' && data.logoDataUrl ? data.logoDataUrl : null,
@@ -621,13 +621,15 @@ export async function syncUserBrandProfile(uid: string, profile: BrandProfile): 
   // Keep inline logo data URL under Firestore doc budget (~400 KB)
   const safeLogoUrl =
     profile.logoDataUrl && profile.logoDataUrl.length <= 400_000 ? profile.logoDataUrl : null;
+  const safeBrandName = profile.brandName.trim().slice(0, 100);
   try {
     await setDoc(
       ref,
       {
         id: safeId,
         ownerId: uid,
-        brandName: profile.brandName.slice(0, 120),
+        name: safeBrandName || 'Untitled Brand',
+        brandName: safeBrandName,
         businessDescription: (profile.businessDescription || '').slice(0, 600),
         tagline: (profile.tagline || '').slice(0, 160),
         logoDataUrl: safeLogoUrl,

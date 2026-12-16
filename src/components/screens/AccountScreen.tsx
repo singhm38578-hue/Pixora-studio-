@@ -671,6 +671,7 @@ export function AccountScreen() {
                 <option value="suggestion">Suggestion</option>
                 <option value="feature_request">Feature Request</option>
                 <option value="bug">Bug Report</option>
+                <option value="ai_failure">Failed AI Generation</option>
                 <option value="rating">Product Rating</option>
               </select>
 

@@ -234,6 +234,41 @@ export async function recordUsageLogOnly(
 }
 
 /**
+ * Records a sanitized client or UI error report via Firebase Admin SDK ONLY.
+ */
+export async function recordVerifiedErrorReport(
+  user: VerifiedAuthUser,
+  params: {
+    feature: string;
+    errorCode: string;
+  }
+): Promise<{ accepted: boolean; persisted: boolean }> {
+  const adminDb = getAdminFirestore();
+  if (!adminDb) {
+    return { accepted: true, persisted: false };
+  }
+
+  const logId = generateServerLogId();
+  const payload = {
+    uid: user.uid,
+    eventType: 'error_report' as const,
+    feature: params.feature.trim().replace(/[^a-zA-Z0-9_ ./:-]/g, '').slice(0, 60) || 'client',
+    estimatedTokens: 0,
+    estimatedCostUsd: 0,
+    status: 'error' as const,
+    errorCode: params.errorCode.trim().replace(/[^a-zA-Z0-9_.:-]/g, '_').slice(0, 60) || 'CLIENT_ERROR',
+    createdAt: FieldValue.serverTimestamp(),
+  };
+
+  try {
+    await adminDb.doc(`usageLogs/${logId}`).set(payload);
+    return { accepted: true, persisted: true };
+  } catch {
+    return { accepted: true, persisted: false };
+  }
+}
+
+/**
  * Authoritatively logs non-AI workspace activity (exports, project creation, share)
  * via Firebase Admin SDK so clients never write to /usageLogs or mutate exportsCount directly.
  */

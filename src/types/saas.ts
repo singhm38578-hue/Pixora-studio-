@@ -28,7 +28,12 @@ export type UsageEventType =
   | 'share_export'
   | 'error_report';
 
-export type FeedbackCategory = 'rating' | 'bug' | 'feature_request' | 'suggestion';
+export type FeedbackCategory =
+  | 'rating'
+  | 'bug'
+  | 'feature_request'
+  | 'suggestion'
+  | 'ai_failure';
 export type FeedbackStatus = 'open' | 'reviewed' | 'planned' | 'resolved';
 
 export type LegalDocTab = 'privacy' | 'terms' | 'ai-disclosure';

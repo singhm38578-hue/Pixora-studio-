@@ -148,14 +148,16 @@ export function LegalModal() {
               </div>
               <p>
                 PIXORA STUDIO uses server-side Google Gemini AI models to power optional creative assistance:
-                AI Design Generator, Talk to Your Design, AI Quality Checker, and Smart Resize.
+                AI Design Layout Generator, AI Content Writer, Talk to Your Design, AI Design Checker, and Smart Resize.
+                Background Remover runs 100% locally on your device.
               </p>
               <div className="space-y-2">
                 <h4 className="font-semibold text-neutral-900 dark:text-neutral-100">1. What Is Sent to the AI Model</h4>
                 <p>
                   When you explicitly click an AI action, PIXORA STUDIO sends your text prompt or a lightweight
                   structural JSON summary of canvas layers (coordinates, typography, colors, text copy) to the
-                  server AI route. Uploaded photo binary payloads are NOT transmitted in AI layout snapshots.
+                  server AI route. Layout snapshots never transmit unrelated gallery binaries; only the Uploaded Design
+                  Image tab inside AI Design Checker sends the selected design image when you request a visual critique.
                 </p>
               </div>
               <div className="space-y-2">

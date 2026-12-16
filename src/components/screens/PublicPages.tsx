@@ -53,7 +53,7 @@ export const HELP_FAQ_ITEMS: Array<{
     category: 'Plans & AI Quota',
     question: 'What is included in the Free Plan and how do AI limits work?',
     answer:
-      'The Free Plan includes the visual editor, all editable templates, personal projects, PNG/JPG exports, and 10 server-enforced AI actions per UTC calendar month (covering AI Design Generator, Talk to Your Design, AI Quality Checker, and Smart Resize). Your remaining quota is always shown clearly.',
+      'The Free Plan includes the visual editor, all editable templates, Shop Photo Upload, local Background Remover, Brand Workspace, Social Media Planner, Creative Cloud Library, Team Collaboration, PNG/JPG exports, and 10 server-enforced AI actions per UTC calendar month (covering AI Design Layout Generator, AI Content Writer, Talk to Your Design, AI Design Checker, and Smart Resize). Your remaining quota is always shown clearly.',
   },
   {
     id: 'pro-billing',
@@ -83,6 +83,13 @@ export const HELP_FAQ_ITEMS: Array<{
     answer:
       'Yes. The Home Page and template previews load lazily without loading the heavy canvas engine upfront, and the editor caps rendering pixel density on mobile devices to stay responsive on low-memory Android phones.',
   },
+  {
+    id: 'controlled-beta',
+    category: 'Beta Testing',
+    question: 'What is included in the Controlled Beta, and how do I report an issue?',
+    answer:
+      'Beta testers get full access to the editor, 24 editable templates, Shop Photo Upload, local Background Remover, Brand Workspace, Social Planner, Team Collaboration, and 10 free AI actions/month. Use "Beta Feedback / Bug" in the sidebar or "Report Failed AI" on any AI alert to send bug reports or feedback directly to the team.',
+  },
 ];
 
 export function FeaturesPage() {
@@ -103,9 +110,9 @@ export function FeaturesPage() {
     },
     {
       icon: Sparkles,
-      title: 'AI Design Intelligence (Quota-Protected)',
+      title: 'AI Design Intelligence, Content Writer & Local Cutouts',
       description:
-        'Turn prompts into editable canvas layers, refine designs with Talk to Your Design, audit contrast and alignment with AI Quality Checker, and adapt layouts using Smart Resize.',
+        'Turn prompts into editable canvas layers, write Hindi & English captions with AI Content Writer, remove backgrounds 100% locally, audit saved or uploaded designs with AI Design Checker, and adapt layouts using Smart Resize.',
     },
     {
       icon: Globe,
@@ -311,7 +318,7 @@ export function ContactPage() {
   const { authReady, firebaseConfigured, isSignedIn, signInWithGoogle, signingIn, submitUserFeedback } = useAuth();
   const { navigate, pushToast } = useWorkspace();
 
-  const [category, setCategory] = useState<'suggestion' | 'bug' | 'feature_request'>('suggestion');
+  const [category, setCategory] = useState<'suggestion' | 'bug' | 'feature_request' | 'ai_failure'>('suggestion');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -414,11 +421,14 @@ export function ContactPage() {
                 </span>
                 <select
                   value={category}
-                  onChange={(e) => setCategory(e.target.value as 'suggestion' | 'bug' | 'feature_request')}
+                  onChange={(e) =>
+                    setCategory(e.target.value as 'suggestion' | 'bug' | 'feature_request' | 'ai_failure')
+                  }
                   className="mt-1 h-10 w-full rounded-lg border border-[#E4E4E8] bg-white px-3 text-sm text-[#18181B] dark:border-[#272732] dark:bg-[#1C1C24] dark:text-[#F4F4F5]"
                 >
                   <option value="suggestion">General Support / Question</option>
                   <option value="bug">Report a Bug</option>
+                  <option value="ai_failure">Report Failed AI Generation</option>
                   <option value="feature_request">Template or Feature Request</option>
                 </select>
               </label>
@@ -541,7 +551,7 @@ export function PrivacyPolicyPage() {
             2. AI Processing Transparency
           </h2>
           <p>
-            Optional AI tools (AI Design Generator, Talk to Your Design, AI Quality Checker, and Smart Resize) run through our protected server routes using Google Gemini models. Only your explicit prompt or a lightweight JSON summary of canvas text/layout coordinates is transmitted—binary uploaded image files are not sent in layout snapshots.
+            Optional AI tools (AI Design Layout Generator, AI Content Writer, Talk to Your Design, AI Design Checker, and Smart Resize) run through our protected server routes using Google Gemini models. Layout generators and editors transmit only your explicit prompt or a lightweight JSON summary of canvas text and coordinates—never unrelated gallery files. Background Remover runs 100% locally in your browser. If you explicitly use the Uploaded Design Image tab inside AI Design Checker, only the selected design image is sent to Gemini for visual critique.
           </p>
         </section>
 
@@ -661,7 +671,8 @@ export function TermsOfServicePage() {
 }
 
 export function HelpFaqPage() {
-  const { navigate } = useWorkspace();
+  const { openOnboardingModal } = useAuth();
+  const { navigate, openFeedbackModal } = useWorkspace();
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(HELP_FAQ_ITEMS[0].id);
 
@@ -702,6 +713,33 @@ export function HelpFaqPage() {
           />
         </div>
       </header>
+
+      <section className="rounded-xl border border-[#6D28D9]/25 bg-[#F5F3FF]/50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 dark:border-[#8B5CF6]/30 dark:bg-[#7C3AED]/10">
+        <div>
+          <p className="text-xs font-semibold text-[#5B21B6] dark:text-[#DDD6FE]">
+            Controlled Beta Quick-Start &amp; Feedback
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-[#52525B] dark:text-[#B4B4C0]">
+            New to PIXORA STUDIO? Walk through the 5-step beta guide or report a bug / failed AI run directly.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={openOnboardingModal}
+            className="rounded-lg border border-[#E4E4E8] bg-white px-3 py-2 text-xs font-medium text-[#18181B] hover:border-[#6D28D9]/50 dark:border-[#272732] dark:bg-[#15151B] dark:text-[#F4F4F5]"
+          >
+            Open 5-Step Guide
+          </button>
+          <button
+            type="button"
+            onClick={() => openFeedbackModal({ pageContext: '/help' })}
+            className="rounded-lg bg-[#6D28D9] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#5B21B6] dark:bg-[#7C3AED]"
+          >
+            Report Bug / Feedback
+          </button>
+        </div>
+      </section>
 
       {filteredFaqs.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[#D4D4DC] bg-white p-8 text-center dark:border-[#363645] dark:bg-[#15151B]">

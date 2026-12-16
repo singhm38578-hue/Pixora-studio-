@@ -45,6 +45,7 @@ import {
   recordSuccessfulAIUsage,
   recordUsageLogOnly,
   recordVerifiedActivityEvent,
+  recordVerifiedErrorReport,
 } from './server/quotaService.ts';
 import { PRIVATE_DISALLOW_PATHS, PUBLIC_INDEXABLE_ROUTES } from './src/lib/routes.ts';
 import { getPlanDisplayName, isPaidBillingCycle, isPaidPlanId } from './src/lib/saas/plans.ts';
@@ -352,6 +353,27 @@ export function createApp(): express.Express {
       feature,
       status,
       errorCode: typeof body.errorCode === 'string' ? body.errorCode : undefined,
+    });
+    res.json(result);
+  });
+
+  // Sanitized Client & UI Error Telemetry (Verified Auth + Rate Limited — zero PII/secrets)
+  app.post('/api/account/error-report', aiRateLimiter, requireVerifiedAuth, async (req, res) => {
+    const body = (req.body ?? {}) as { feature?: string; errorCode?: string };
+    const feature = String(body.feature || '').trim();
+    const errorCode = String(body.errorCode || '').trim();
+
+    if (!feature || !errorCode) {
+      res.status(400).json({
+        code: 'INVALID_INPUT',
+        error: 'Both feature and errorCode are required.',
+      });
+      return;
+    }
+
+    const result = await recordVerifiedErrorReport(req.authUser!, {
+      feature,
+      errorCode,
     });
     res.json(result);
   });

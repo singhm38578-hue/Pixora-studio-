@@ -35,7 +35,14 @@ import {
   STORAGE_KEYS,
 } from '../lib/storage';
 import type { AIPromptHistoryItem } from '../types/ai';
-import type { LegalDocTab } from '../types/saas';
+import type { FeedbackCategory, LegalDocTab } from '../types/saas';
+
+export interface FeedbackModalPreset {
+  category?: FeedbackCategory;
+  title?: string;
+  message?: string;
+  pageContext?: string;
+}
 import type {
   BrandKit,
   BrandProfile,
@@ -197,6 +204,11 @@ interface WorkspaceContextValue {
   openLegalModal: (tab: LegalDocTab) => void;
   closeLegalModal: () => void;
 
+  feedbackModalOpen: boolean;
+  feedbackModalPreset: FeedbackModalPreset | null;
+  openFeedbackModal: (preset?: FeedbackModalPreset) => void;
+  closeFeedbackModal: () => void;
+
   toasts: ToastMessage[];
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
   dismissToast: (id: string) => void;
@@ -277,6 +289,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [templateCategoryFilter, setTemplateCategoryFilter] = useState<TemplateCategory>('all');
   const [libraryTabFilter, setLibraryTabFilter] = useState<LibraryFilterTab>('all');
   const [legalModalTab, setLegalModalTab] = useState<LegalDocTab | null>(null);
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
+  const [feedbackModalPreset, setFeedbackModalPreset] = useState<FeedbackModalPreset | null>(null);
   const [plannerDraftPrefill, setPlannerDraftPrefill] = useState<{
     title?: string;
     caption?: string;
@@ -1492,6 +1506,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setLegalModalTab(null);
   }, []);
 
+  const openFeedbackModal = useCallback((preset?: FeedbackModalPreset) => {
+    setFeedbackModalPreset(preset ?? null);
+    setFeedbackModalOpen(true);
+  }, []);
+
+  const closeFeedbackModal = useCallback(() => {
+    setFeedbackModalOpen(false);
+    setFeedbackModalPreset(null);
+  }, []);
+
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       activeSection,
@@ -1566,6 +1590,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       legalModalTab,
       openLegalModal,
       closeLegalModal,
+      feedbackModalOpen,
+      feedbackModalPreset,
+      openFeedbackModal,
+      closeFeedbackModal,
       toasts,
       pushToast,
       dismissToast,
@@ -1638,6 +1666,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       legalModalTab,
       openLegalModal,
       closeLegalModal,
+      feedbackModalOpen,
+      feedbackModalPreset,
+      openFeedbackModal,
+      closeFeedbackModal,
       toasts,
       pushToast,
       dismissToast,

@@ -249,7 +249,7 @@ export function PlansScreen() {
               </li>
               <li className="flex items-start gap-2.5">
                 <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-                <span>Hindi &amp; English typography + 1 Brand Kit</span>
+                <span>Hindi &amp; English typography, Multi-Brand Profiles, Cloud Library &amp; Teams</span>
               </li>
             </ul>
           </div>
@@ -303,7 +303,7 @@ export function PlansScreen() {
                 <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
                 <span>
                   <strong className="font-medium text-neutral-900 dark:text-neutral-100">Planned:</strong>{' '}
-                  Multi-Brand Kits &amp; Campaign workflows
+                  One Idea &rarr; Campaign workflows &amp; higher export limits
                 </span>
               </li>
             </ul>
@@ -378,7 +378,7 @@ export function PlansScreen() {
                 <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
                 <span>
                   <strong className="font-medium text-neutral-900 dark:text-neutral-100">Planned:</strong>{' '}
-                  Multiple Brand Kits &amp; Team Cloud Asset Sync
+                  AI Image &amp; Video Generation (Future Phase)
                 </span>
               </li>
             </ul>
